@@ -30,14 +30,18 @@
 #define __STDC_FORMAT_MACROS
 #include <inttypes.h>
 #include <algorithm>
+#include <cfloat>
+#include <iomanip>
 #include <iostream>
 #include <set>
+#include <stdexcept>
 #include <cstdlib>
 #include <cmath>
 #include <sstream>
 #include <utility>
 
 #include "clipper.hpp"
+#include <dglib/DgClipperScale.h>
 #include <dglib/DgIVec2D.h>
 #include <dglib/DgInputStream.h>
 #include <dglib/DgInAIGenFile.h>
@@ -77,6 +81,503 @@
 
 #include "OpBasic.h"
 #include "SubOpGen.h"
+
+namespace {
+
+class DgClipperError : public std::runtime_error {
+   public:
+      explicit DgClipperError(const std::string& msg) : std::runtime_error(msg) {}
+};
+
+std::string formatClipperContext(const char* stage,
+                                 const std::string& proj,
+                                 int quadNum,
+                                 const DgDVec2D* coord,
+                                 const char* units,
+                                 long double effectiveScale,
+                                 const DgIVec2D* cellId,
+                                 const std::string& detail)
+{
+   std::ostringstream os;
+   os << std::setprecision(17);
+   os << "Clipper error [" << stage << "]: " << detail
+      << " (proj=" << proj << ", quad=" << quadNum;
+   if (cellId) os << ", cell=" << *cellId;
+   if (coord) os << ", coord=(" << coord->x() << ", " << coord->y() << ")";
+   if (units) os << ", units=" << units;
+   os << ", scale=" << effectiveScale << ")";
+   return os.str();
+}
+
+ClipperLib::IntPoint checkedToClipperPoint(const DgDVec2D& pt,
+                                           long double scale,
+                                           const char* stage,
+                                           const std::string& proj,
+                                           int quadNum,
+                                           const char* units,
+                                           const DgIVec2D* cellId = nullptr)
+{
+   long long ix = 0, iy = 0;
+   const dgclip::ScaleStatus sx =
+         dgclip::checkedScaleToInt(pt.x(), scale, ClipperLib::hiRange, ix);
+   const dgclip::ScaleStatus sy =
+         dgclip::checkedScaleToInt(pt.y(), scale, ClipperLib::hiRange, iy);
+   if (sx != dgclip::ScaleStatus::OK || sy != dgclip::ScaleStatus::OK) {
+      const dgclip::ScaleStatus st = (sx != dgclip::ScaleStatus::OK) ? sx : sy;
+      std::string detail;
+      switch (st) {
+         case dgclip::ScaleStatus::NonFiniteCoord:
+            detail = "non-finite coordinate";
+            break;
+         case dgclip::ScaleStatus::InvalidScale:
+            detail = "non-finite or non-positive scale";
+            break;
+         case dgclip::ScaleStatus::Overflow: {
+            std::ostringstream d;
+            d << "scaled coordinate exceeds Clipper safe integer limit "
+              << dgclip::safeMaxScaledInt(ClipperLib::hiRange);
+            detail = d.str();
+            break;
+         }
+         case dgclip::ScaleStatus::OK:
+            break;
+      }
+      throw DgClipperError(formatClipperContext(
+            stage, proj, quadNum, &pt, units, scale, cellId, detail));
+   }
+   return ClipperLib::IntPoint(static_cast<ClipperLib::cInt>(ix),
+                               static_cast<ClipperLib::cInt>(iy));
+}
+
+void ensureGnomonicQuadContour(DgQuadClipRegion& cr,
+                               long double gnomScale,
+                               const std::string& proj)
+{
+   if (cr.gnomBndryScale() == gnomScale && !cr.gnomBndry().empty())
+      return;
+
+   ClipperLib::Path contour;
+   contour.reserve(cr.gnomBndryPts().size());
+   for (const DgDVec2D& pt : cr.gnomBndryPts()) {
+      contour << checkedToClipperPoint(pt, gnomScale, "gnomonic_quad_boundary",
+                                       proj, cr.quadNum(), "gnomonic_metres");
+   }
+   cr.gnomBndry().clear();
+   cr.gnomBndry().push_back(std::move(contour));
+   cr.setGnomBndryScale(gnomScale);
+}
+
+DgDVec2D projectSphToGnom(const DgDVec3D& sph,
+                          const DgGeoSphRF& geoRF,
+                          const DgProjGnomonicRF& gnomProj)
+{
+   DgGeoCoord gc(sph.lon(), sph.lat());
+   gc.normalize();
+   DgLocation* loc = geoRF.makeLocation(gc);
+   gnomProj.convert(loc);
+   const DgDVec2D pt = *gnomProj.getAddress(*loc);
+   delete loc;
+   return pt;
+}
+
+DgDVec3D invertGnomToSph(const DgDVec2D& gPt,
+                         const DgProjGnomonicRF& gnomProj,
+                         const DgGeoSphRF& geoRF)
+{
+   DgLocation* loc = gnomProj.makeLocation(gPt);
+   geoRF.convert(loc);
+   const DgGeoCoord gc = *geoRF.getAddress(*loc);
+   delete loc;
+   return DgDVec3D::fromLatLon(gc.lat(), gc.lon()).normalized();
+}
+
+// Convert a Clipper gnomonic output vertex `ip` (at effective scale G) into the
+// requested quad's Q2DD coordinate, preserving identifiable genuine interior
+// input vertices, snapping verified boundary points onto the true finite seam
+// or corner, and recovering exact spherical crossings from original finite arcs
+// for boundary / near-parallel / near-corner crossings.
+DgDVec2D convertClippedVertexToQ2DD(
+      const ClipperLib::IntPoint& ip,
+      long double gnomScale,
+      const DgIDGGBase& dgg,
+      const DgQuadSeams& seams,
+      const DgQuadClipRegion& cr,
+      const std::vector<DgDVec3D>& preclippedSph,
+      const ClipperLib::Path& subjInt)
+{
+   const int q = cr.quadNum();
+   const DgQuadInfo& quad = cr.quadInfo();
+   const auto& gnomCorners = cr.gnomBndryPts();
+   const long double invG = 1.0L / gnomScale;
+   const DgDVec2D gPt(static_cast<long double>(ip.X) * invG,
+                      static_cast<long double>(ip.Y) * invG);
+
+   auto directToRequestedQuad = [&](const DgDVec3D& sph, DgDVec2D& outQ2) -> bool {
+      DgGeoCoord gc(sph.lon(), sph.lat());
+      gc.normalize();
+      DgLocation* loc = dgg.geoRF().makeLocation(gc);
+      dgg.q2ddRF().convert(loc);
+      const DgQ2DDCoord qc = *dgg.q2ddRF().getAddress(*loc);
+      delete loc;
+      if (qc.quadNum() == q) {
+         outQ2 = qc.coord();
+         return true;
+      }
+      return false;
+   };
+
+   // 1. Preserve identifiable genuine interior input vertices untouched.
+   static constexpr long double kStrictInteriorDot = 1.0e-14L;
+   int matchedSubjIdx = -1;
+   for (size_t k = 0; k < subjInt.size(); ++k) {
+      if (subjInt[k] == ip) {
+         matchedSubjIdx = static_cast<int>(k);
+         const DgDVec3D& s = preclippedSph[k];
+         long double minDot = std::numeric_limits<long double>::max();
+         int minEdge = 0;
+         for (int e = 0; e < 4; ++e) {
+            const long double d = s.dot(quad.edges[e].inwardNormal);
+            if (d < minDot) {
+               minDot = d;
+               minEdge = e;
+            }
+         }
+         if (minDot > kStrictInteriorDot) {
+            DgDVec2D outQ2;
+            if (directToRequestedQuad(s, outQ2)) return outQ2;
+            // Tie in global face locator very close to a seam: project directly
+            // onto this quad's incident face so the interior offset is kept.
+            DgDVec2D projTri;
+            if (DgQuadSeams::forwardOnSingleFace(
+                      dgg, quad.edges[minEdge].incidentFace, s, projTri)) {
+               return DgQuadSeams::projTriToQ2DD(
+                     quad.edges[minEdge].incidentFace, projTri);
+            }
+         }
+         break;
+      }
+   }
+
+   // 2. Local distance bound in gnomonic metres combining encoding (1/G),
+   // Clipper's double-precision intersection ULP, and gnomonic conditioning.
+   const long double maxCoordM =
+         std::max(std::fabsl(gPt.x()), std::fabsl(gPt.y()));
+   const long double doubleUlpScaled =
+         std::max(1.0L, maxCoordM * gnomScale * static_cast<long double>(DBL_EPSILON));
+   const long double snapTolM =
+         std::max(4.0L / gnomScale, 32.0L * doubleUlpScaled / gnomScale);
+
+   // 3. Distance from gPt to each finite true quad edge and corner in metres.
+   std::array<long double, 4> edgeDist;
+   std::array<long double, 4> cornerDist;
+   int bestEdge = 0;
+   int bestCorner = 0;
+   for (int e = 0; e < 4; ++e) {
+      const DgDVec2D& A = gnomCorners[e];
+      const DgDVec2D& B = gnomCorners[(e + 1) % 4];
+      cornerDist[e] = (gPt - A).magnitude();
+      if (cornerDist[e] < cornerDist[bestCorner]) bestCorner = e;
+
+      const DgDVec2D AB = B - A;
+      const long double lenSq = AB.dotProd(AB);
+      long double u = (lenSq > 0.0L) ? ((gPt - A).dotProd(AB) / lenSq) : 0.0L;
+      u = std::max(0.0L, std::min(1.0L, u));
+      const DgDVec2D closest = A + AB * u;
+      edgeDist[e] = (gPt - closest).magnitude();
+      if (edgeDist[e] < edgeDist[bestEdge]) bestEdge = e;
+   }
+
+   // 4. Genuine interior vertex (not matching a subject vertex, e.g., self-
+   // intersection inside quad, well away from all 4 true seams).
+   if (edgeDist[bestEdge] > snapTolM) {
+      const DgDVec3D sph = invertGnomToSph(gPt, cr.gnomProj(), dgg.geoRF());
+      DgDVec2D outQ2;
+      if (directToRequestedQuad(sph, outQ2)) return outQ2;
+      // Fall through to seam transfer if global locator flipped across edge.
+   }
+
+   // 5. Boundary or corner vertex: check if it matches a subject vertex lying
+   // on the seam or corner, or recover exact spherical crossing from original
+   // finite arcs (eliminates near-parallel along-edge error and guarantees
+   // identical coordinates on both sides of the seam).
+   std::vector<int> candEdges;
+   for (int e = 0; e < 4; ++e) {
+      if (edgeDist[e] <= snapTolM) candEdges.push_back(e);
+   }
+   if (candEdges.empty()) candEdges.push_back(bestEdge);
+   if (cornerDist[bestCorner] <= snapTolM) {
+      const int prevE = (bestCorner + 3) % 4;
+      if (std::find(candEdges.begin(), candEdges.end(), prevE) == candEdges.end())
+         candEdges.push_back(prevE);
+      if (std::find(candEdges.begin(), candEdges.end(), bestCorner) == candEdges.end())
+         candEdges.push_back(bestCorner);
+   }
+
+   // If this vertex is an original subject vertex on the seam/corner, use its
+   // exact spherical coordinate directly.
+   if (matchedSubjIdx >= 0) {
+      const DgDVec3D& s = preclippedSph[matchedSubjIdx];
+      for (int c = 0; c < 4; ++c) {
+         if (DgDVec3D::angleBetween(s, quad.corners[c].sph) <= 1.0e-14L)
+            return quad.corners[c].q2dd;
+      }
+      int closestSeamE = candEdges[0];
+      long double minAbsDot = std::fabsl(s.dot(quad.edges[closestSeamE].inwardNormal));
+      for (int e : candEdges) {
+         const long double ad = std::fabsl(s.dot(quad.edges[e].inwardNormal));
+         if (ad < minAbsDot) {
+            minAbsDot = ad;
+            closestSeamE = e;
+         }
+      }
+      DgDVec2D outQ2;
+      if (seams.projectPointOnSeamToQ2DD(dgg, q, closestSeamE, s, outQ2))
+         return outQ2;
+   }
+
+   // Check whether ip is an exact encoded quad corner (and not a distinct
+   // near-corner crossing).
+   bool isEncodedQuadCorner = false;
+   int encodedCornerIdx = -1;
+   if (!cr.gnomBndry().empty() && cr.gnomBndry()[0].size() == 4) {
+      for (int c = 0; c < 4; ++c) {
+         if (cr.gnomBndry()[0][c] == ip) {
+            isEncodedQuadCorner = true;
+            encodedCornerIdx = c;
+            break;
+         }
+      }
+   }
+
+   // Recover exact crossing from original finite spherical source segments.
+   if (!isEncodedQuadCorner && preclippedSph.size() >= 2) {
+      bool foundExact = false;
+      int exactEdge = -1;
+      DgDVec3D exactSph;
+      long double bestMatchDist = std::numeric_limits<long double>::max();
+
+      const size_t nSeg = preclippedSph.size();
+      for (size_t sIdx = 0; sIdx < nSeg; ++sIdx) {
+         const DgDVec3D& sA = preclippedSph[sIdx];
+         const DgDVec3D& sB = preclippedSph[(sIdx + 1) % nSeg];
+         const DgDVec3D segNormalRaw = sA.cross(sB);
+         const long double segNm = segNormalRaw.magnitude();
+         if (!(segNm > 1.0e-15L)) continue;
+         const DgDVec3D segNormal = segNormalRaw * (1.0L / segNm);
+
+         for (int e : candEdges) {
+            const DgDVec3D& n = quad.edges[e].inwardNormal;
+            const long double da = n.dot(sA);
+            const long double db = n.dot(sB);
+            if (!((da > 0.0L && db < 0.0L) || (da < 0.0L && db > 0.0L)))
+               continue;
+
+            const long double frac = da / (da - db);
+            DgDVec3D crossPt = DgDVec3D::fracPoint(sA, sB, frac).normalized();
+            crossPt = (crossPt - n * crossPt.dot(n)).normalized();
+
+            // Check that crossPt lies on the finite seam e (within tolerance).
+            const int prevE = (e + 3) % 4;
+            const int nextE = (e + 1) % 4;
+            if (crossPt.dot(quad.edges[prevE].inwardNormal) < -1.0e-12L ||
+                crossPt.dot(quad.edges[nextE].inwardNormal) < -1.0e-12L)
+               continue;
+
+            // Project exact crossing to gnomonic and match against gPt using an
+            // angle-aware along-edge window (handles near-parallel intersections).
+            if (crossPt.dot(quad.centerSph) <= 0.05L) continue;
+            const DgDVec2D crossGnom =
+                  projectSphToGnom(crossPt, dgg.geoRF(), cr.gnomProj());
+            const long double distM = (crossGnom - gPt).magnitude();
+            const long double sinTheta =
+                  std::max(1.0e-7L, segNormal.cross(n).magnitude());
+            const long double matchLimit =
+                  std::min(1.0e4L, std::max(4.0L * snapTolM,
+                                            (4.0L * snapTolM) / sinTheta));
+            if (distM <= matchLimit && distM < bestMatchDist) {
+               bestMatchDist = distM;
+               foundExact = true;
+               exactEdge = e;
+               exactSph = crossPt;
+            }
+         }
+      }
+
+      if (foundExact) {
+         for (int c = 0; c < 4; ++c) {
+            if (DgDVec3D::angleBetween(exactSph, quad.corners[c].sph) <= 1.0e-15L)
+               return quad.corners[c].q2dd;
+         }
+         DgDVec2D outQ2;
+         if (seams.projectPointOnSeamToQ2DD(dgg, q, exactEdge, exactSph, outQ2))
+            return outQ2;
+      }
+   }
+
+   if (isEncodedQuadCorner && encodedCornerIdx >= 0)
+      return quad.corners[encodedCornerIdx].q2dd;
+
+   if (cornerDist[bestCorner] <= snapTolM)
+      return quad.corners[bestCorner].q2dd;
+
+   // Fallback for coincident/vertex-on-edge cases: snap inverted spherical
+   // point onto the candidate finite seam and transfer via DgQuadSeams.
+   const DgDVec3D sph = invertGnomToSph(gPt, cr.gnomProj(), dgg.geoRF());
+   DgDVec2D outQ2;
+   if (seams.projectPointOnSeamToQ2DD(dgg, q, bestEdge, sph, outQ2))
+      return outQ2;
+
+   report("convertClippedVertexToQ2DD(): failed to map clipped vertex into quad " +
+          std::to_string(q), DgBase::Fatal);
+   return DgDVec2D();
+}
+
+#ifdef USE_GDAL
+std::shared_ptr<OGRGeometry> wrapOGRGeometry(OGRGeometry* g)
+{
+   return std::shared_ptr<OGRGeometry>(g, [](OGRGeometry* p) {
+      if (p) OGRGeometryFactory::destroyGeometry(p);
+   });
+}
+
+OGRLinearRing makeOGRRingFromClipperPath(const ClipperLib::Path& path,
+                                         long double invScale)
+{
+   OGRLinearRing ring;
+   for (const ClipperLib::IntPoint& pt : path) {
+      ring.addPoint(static_cast<double>(static_cast<long double>(pt.X) * invScale),
+                    static_cast<double>(static_cast<long double>(pt.Y) * invScale));
+   }
+   ring.closeRings();
+   return ring;
+}
+
+void collectOGRPolygonsFromPolyNode(const ClipperLib::PolyNode& node,
+                                    long double invScale,
+                                    std::vector<OGRPolygon*>& outPolys)
+{
+   if (!node.IsHole() && !node.IsOpen() && node.Contour.size() >= 3) {
+      OGRPolygon* poly = new OGRPolygon();
+      OGRLinearRing ext = makeOGRRingFromClipperPath(node.Contour, invScale);
+      poly->addRing(&ext);
+      for (const ClipperLib::PolyNode* child : node.Childs) {
+         if (child->IsHole() && child->Contour.size() >= 3) {
+            OGRLinearRing inner =
+                  makeOGRRingFromClipperPath(child->Contour, invScale);
+            poly->addRing(&inner);
+            for (const ClipperLib::PolyNode* island : child->Childs)
+               collectOGRPolygonsFromPolyNode(*island, invScale, outPolys);
+         }
+      }
+      if (poly->get_Area() > 0.0)
+         outPolys.push_back(poly);
+      else
+         delete poly;
+      return;
+   }
+   for (const ClipperLib::PolyNode* child : node.Childs)
+      collectOGRPolygonsFromPolyNode(*child, invScale, outPolys);
+}
+
+// Normalize a spherical hole ring in a gnomonic chart into a valid GEOS-ready
+// OGRPolygon or OGRMultiPolygon (eliminating any artificial bridge introduced
+// by spherical pre-clipping of a concave hole).
+std::shared_ptr<OGRGeometry> buildNormalizedGnomonicHole(
+      const DgSphRing& holeRing,
+      const DgGeoSphRF& geoRF,
+      const DgProjGnomonicRF& gnomProj,
+      const DgSphWindow& window,
+      const std::string& projType,
+      int quadNum,
+      bool& wasPreclippedOut)
+{
+   wasPreclippedOut = false;
+   bool allSafeInHorizon = true;
+   for (const DgDVec3D& v : holeRing.vertices) {
+      if (v.dot(window.center) <= 0.15L) {
+         allSafeInHorizon = false;
+         break;
+      }
+   }
+
+   std::vector<DgDVec3D> sphVerts;
+   if (allSafeInHorizon) {
+      sphVerts = holeRing.vertices;
+   } else {
+      wasPreclippedOut = true;
+      DgSphClip::preclipRingToWindow(holeRing, window, sphVerts);
+   }
+   if (sphVerts.size() < 3) return nullptr;
+
+   std::vector<DgDVec2D> gnomPts;
+   gnomPts.reserve(sphVerts.size());
+   long double maxAbs = 0.0L;
+   for (const DgDVec3D& v : sphVerts) {
+      if (v.dot(window.center) <= 0.05L)
+         return nullptr;
+      const DgDVec2D p = projectSphToGnom(v, geoRF, gnomProj);
+      if (!std::isfinite(p.x()) || !std::isfinite(p.y())) {
+         throw DgClipperError(formatClipperContext(
+               "gnomonic_hole", projType, quadNum, &p, "gnomonic_metres",
+               dgclip::kTargetGnomonicScale, nullptr,
+               "non-finite gnomonic hole vertex"));
+      }
+      maxAbs = std::max(maxAbs, std::max(std::fabsl(p.x()), std::fabsl(p.y())));
+      gnomPts.push_back(p);
+   }
+
+   const long double gScale =
+         dgclip::selectSafeGnomonicScale(maxAbs, ClipperLib::hiRange);
+   if (!(gScale > 0.0L) || !std::isfinite(gScale)) {
+      const DgDVec2D extent(maxAbs, maxAbs);
+      throw DgClipperError(formatClipperContext(
+            "gnomonic_hole_scale", projType, quadNum, &extent,
+            "gnomonic_metres", gScale, nullptr,
+            "unable to select safe gnomonic scale for hole"));
+   }
+
+   ClipperLib::Path path;
+   path.reserve(gnomPts.size());
+   for (const DgDVec2D& p : gnomPts) {
+      path << checkedToClipperPoint(p, gScale, "gnomonic_hole", projType,
+                                    quadNum, "gnomonic_metres");
+   }
+
+   ClipperLib::Clipper c;
+   if (!c.AddPath(path, ClipperLib::ptSubject, true))
+      return nullptr;
+
+   ClipperLib::PolyTree tree;
+   if (!c.Execute(ClipperLib::ctUnion, tree,
+                  ClipperLib::pftNonZero, ClipperLib::pftNonZero)) {
+      throw DgClipperError(formatClipperContext(
+            "gnomonic_hole_normalize", projType, quadNum, nullptr,
+            "gnomonic_metres", gScale, nullptr,
+            "Clipper::Execute failed while normalizing hole"));
+   }
+
+   std::vector<OGRPolygon*> polys;
+   collectOGRPolygonsFromPolyNode(tree, 1.0L / gScale, polys);
+   if (polys.empty()) return nullptr;
+
+   std::shared_ptr<OGRGeometry> result;
+   if (polys.size() == 1) {
+      result = wrapOGRGeometry(polys[0]);
+   } else {
+      OGRMultiPolygon* mp = new OGRMultiPolygon();
+      for (OGRPolygon* p : polys) mp->addGeometryDirectly(p);
+      result = wrapOGRGeometry(mp);
+   }
+
+   if (result && !result->IsValid()) {
+      OGRGeometry* repaired = result->MakeValid();
+      if (repaired) result = wrapOGRGeometry(repaired);
+   }
+   return result;
+}
+#endif
+
+} // anonymous namespace
 
 #ifdef USE_GDAL
 // Intersection can also return lines and points where polygons only touch.
@@ -192,10 +693,13 @@ SubOpGen::evalCell (const DgIDGGBase& dgg, const DgContCartRF& cc1,
       } else {
          ClipperLib::Paths cellPoly(1);
          if (polyclipAlgo == CLIPPER1) {
-            for (int i = 0; i < verts.size(); i++)
-               cellPoly[0] << ClipperLib::IntPoint(
-                  clipperFactor * cc1.getAddress(verts[i])->x(),
-                  clipperFactor * cc1.getAddress(verts[i])->y());
+            const long double q2ddScale = static_cast<long double>(clipperFactor);
+            cellPoly[0].reserve(verts.size());
+            for (int i = 0; i < verts.size(); i++) {
+               cellPoly[0] << checkedToClipperPoint(
+                     *cc1.getAddress(verts[i]), q2ddScale, "q2dd_cell",
+                     dgg.projType(), clipRegion.quadNum(), "q2dd", &add2D);
+            }
          }
 #ifdef USE_GDAL
          OGRPolygon gdalCell;
@@ -215,12 +719,20 @@ SubOpGen::evalCell (const DgIDGGBase& dgg, const DgContCartRF& cc1,
            bool intersects = false;
            if (polyclipAlgo == CLIPPER1) {
               ClipperLib::Clipper c;
-              c.AddPaths(cellPoly, ClipperLib::ptSubject, true);
-              c.AddPaths(clipRegion.clpPolys()[i].exterior, ClipperLib::ptClip, true);
+              const bool subjAccepted = c.AddPaths(cellPoly, ClipperLib::ptSubject, true);
+              const bool clipAccepted =
+                    c.AddPaths(clipRegion.clpPolys()[i].exterior, ClipperLib::ptClip, true);
 
               ClipperLib::Paths solution;
-              c.Execute(ClipperLib::ctIntersection, solution, ClipperLib::pftNonZero,
-                        ClipperLib::pftNonZero);
+              if (subjAccepted && clipAccepted) {
+                 if (!c.Execute(ClipperLib::ctIntersection, solution,
+                                ClipperLib::pftNonZero, ClipperLib::pftNonZero)) {
+                    throw DgClipperError(formatClipperContext(
+                          "q2dd_cell_execute", dgg.projType(), clipRegion.quadNum(),
+                          nullptr, "q2dd", static_cast<long double>(clipperFactor),
+                          &add2D, "Clipper::Execute returned false"));
+                 }
+              }
 
               // Coarse clipping cell boundaries run along fine cell edges and
               // vertices. Integer rounding can turn touches into thin slivers;
@@ -282,36 +794,115 @@ SubOpGen::evalCell (const DgIDGGBase& dgg, const DgContCartRF& cc1,
                  const int numHoles = (int) clipRegion.clpPolys()[i].holes.size();
                  if (numHoles > 0) {
 
-                    // assume hole on the snyder quad are most likely
+                    // assume hole on the Q2DD quad is most likely
                     OGRPolygon* snyderHex = DgOutGdalFile::createPolygon(verts);
-                    // lazy instantiate the quad gnomonic version if needed
+                    // lazy instantiate the spherical & quad gnomonic cell if needed
+                    bool gnomCellBuilt = false;
+                    bool gnomCellInWindow = false;
+                    bool gnomCellInHorizon = false;
+                    std::vector<DgDVec3D> cellSphVerts;
                     OGRPolygon* gnomHex = NULL;
 
-                    for (int h = 0; h < numHoles; h++) {
-                       DgClippingHole clipHole = clipRegion.clpPolys()[i].holes[h];
+                    auto ensureCellSphAndGnom = [&]() {
+                       if (gnomCellBuilt) return;
+                       gnomCellBuilt = true;
+                       DgLocation* tLoc = dgg.makeLocation(
+                            DgQ2DICoord(clipRegion.quadNum(), add2D));
+                       DgPolygon gHex(dgg);
+                       dgg.setVertices(*tLoc, gHex,
+                          ((op.outOp.nDensify > 1) ? op.outOp.nDensify : 1));
+                       delete tLoc;
 
-                       // need to choose correct projection; assume snyder hole
-                       const OGRPolygon* hex = snyderHex;
-                       if (clipHole.isGnomonic) {
-                          // lazy instantiate gnomHex
-                          if (!gnomHex) {
-                             DgLocation* tLoc = dgg.makeLocation(
-                                  DgQ2DICoord(clipRegion.quadNum(), add2D));
-                             DgPolygon gHex(dgg);
-                             dgg.setVertices(*tLoc, gHex,
-                                ((op.outOp.nDensify > 1) ? op.outOp.nDensify : 1));
-                             delete tLoc;
-
-                             clipRegion.gnomProj().convert(&gHex);
-                             gnomHex = DgOutGdalFile::createPolygon(gHex);
+                       dgg.geoRF().convert(gHex);
+                       cellSphVerts.reserve(gHex.size());
+                       gnomCellInWindow = true;
+                       gnomCellInHorizon = true;
+                       const DgSphWindow& win = clipRegion.preclipWindow();
+                       for (int vIdx = 0; vIdx < gHex.size(); ++vIdx) {
+                          const DgGeoCoord& gc = *dgg.geoRF().getAddress(gHex[vIdx]);
+                          const DgDVec3D sv =
+                                DgDVec3D::fromLatLon(gc.lat(), gc.lon()).normalized();
+                          cellSphVerts.push_back(sv);
+                          if (sv.dot(win.center) <= 0.05L)
+                             gnomCellInHorizon = false;
+                          for (const DgDVec3D& wn : win.normals) {
+                             if (sv.dot(wn) <= 1.0e-9L)
+                                gnomCellInWindow = false;
                           }
-                          hex = gnomHex;
+                       }
+                       if (gnomCellInHorizon) {
+                          clipRegion.gnomProj().convert(&gHex);
+                          gnomHex = DgOutGdalFile::createPolygon(gHex);
+                       }
+                    };
+
+                    for (int h = 0; h < numHoles; h++) {
+                       const DgClippingHole& clipHole = clipRegion.clpPolys()[i].holes[h];
+
+                       if (!clipHole.isGnomonic) {
+                          if (clipHole.hole && clipHole.hole->Contains(snyderHex)) {
+                             accepted = false;
+                             break;
+                          }
+                          continue;
                        }
 
-                       // check if the hole contains the hex
-                       if (clipHole.hole.Contains(hex)) {
-                          accepted = false;
-                          break;
+                       ensureCellSphAndGnom();
+                       if (clipHole.hole && gnomHex &&
+                           (!clipHole.isPreclipped || gnomCellInWindow)) {
+                          if (clipHole.hole->Contains(gnomHex)) {
+                             accepted = false;
+                             break;
+                          }
+                       } else if (clipHole.sphRing && cellSphVerts.size() >= 3) {
+                          // Safe chart centered on the candidate cell for whole-cell
+                          // containment when a pre-clipped hole window does not cover
+                          // the full candidate cell.
+                          DgDVec3D cellCenter(0.0L, 0.0L, 0.0L);
+                          for (const DgDVec3D& sv : cellSphVerts) cellCenter += sv;
+                          if (cellCenter.magnitude() > 0.0L) {
+                             cellCenter.normalize();
+                             DgRFNetwork tmpNet;
+                             const DgGeoSphRF* tmpGeo =
+                                   DgGeoSphRF::makeRF(tmpNet, "holeGeo",
+                                                      dgg.geoRF().a());
+                             DgGeoCoord cGeo(cellCenter.lon(), cellCenter.lat());
+                             cGeo.normalize();
+                             const DgProjGnomonicRF* tmpGnom =
+                                   DgProjGnomonicRF::makeRF(tmpNet, "holeGnom", cGeo);
+                             Dg2WayGeoProjConverter(*tmpGeo, *tmpGnom);
+                             const DgSphWindow localWin =
+                                   DgSphClip::buildCenteredWindow(cellCenter, 70.0L);
+                             bool localPre = false;
+                             std::shared_ptr<OGRGeometry> localHole =
+                                   buildNormalizedGnomonicHole(
+                                         *clipHole.sphRing, *tmpGeo, *tmpGnom,
+                                         localWin, dgg.projType(),
+                                         clipRegion.quadNum(), localPre);
+                             if (localHole) {
+                                OGRLinearRing cellRing;
+                                bool allCellOk = true;
+                                for (const DgDVec3D& sv : cellSphVerts) {
+                                   if (sv.dot(cellCenter) <= 0.05L) {
+                                      allCellOk = false;
+                                      break;
+                                   }
+                                   const DgDVec2D gp =
+                                         projectSphToGnom(sv, *tmpGeo, *tmpGnom);
+                                   cellRing.addPoint(static_cast<double>(gp.x()),
+                                                     static_cast<double>(gp.y()));
+                                }
+                                if (allCellOk) {
+                                   cellRing.closeRings();
+                                   OGRPolygon localCell;
+                                   localCell.addRing(&cellRing);
+                                   if (localHole->Contains(&localCell)) {
+                                      accepted = false;
+                                      break;
+                                   }
+                                }
+                             }
+                          }
                        }
                     }
 
@@ -607,8 +1198,10 @@ SubOpGen::executeOp (void)
 
       try {
          createClipRegions(dgg, clipRegions, overageSet, overageFields);
+      } catch (const DgClipperError& e) {
+         report(e.what(), DgBase::Fatal);
       } catch (ClipperLib::clipperException& e) {
-         dgcerr << "ERROR: a clipping polygon vertex exceeds the range for the clipping library.\n";
+         dgcerr << "ERROR: clipping preparation failed (" << e.what() << ").\n";
          report("Try reducing the value of parameter clipper_scale_factor and/or breaking-up large clipping polygons.", DgBase::Fatal);
       }
 
@@ -627,6 +1220,7 @@ SubOpGen::executeOp (void)
       const DgDiscRF2D& grid = dgg.grid2D();
 
       dgcout << "\n";
+      try {
       for (int q = 0; q < 12; q++)
       {
          if (overageSet[q].empty() && !clipRegions[q].isQuadUsed())
@@ -770,6 +1364,12 @@ SubOpGen::executeOp (void)
 
          dgcout << "...quad " << q << " complete." << std::endl;
       }
+      } catch (const DgClipperError& e) {
+         report(e.what(), DgBase::Fatal);
+      } catch (ClipperLib::clipperException& e) {
+         dgcerr << "ERROR: cell clipping failed (" << e.what() << ").\n";
+         report("Try reducing the value of parameter clipper_scale_factor.", DgBase::Fatal);
+      }
 
    } // end if wholeEarth else
 
@@ -789,45 +1389,108 @@ SubOpGen::executeOp (void)
 ////////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////
 ClipperLib::Paths*
-SubOpGen::intersectPolyWithQuad (const DgPolygon& v, DgQuadClipRegion& clipRegion)
+SubOpGen::intersectPolyWithQuad (const std::vector<DgDVec3D>& preclippedSph,
+                                 const DgIDGGBase& dgg,
+                                 DgQuadClipRegion& clipRegion,
+                                 long double& effectiveScaleOut,
+                                 ClipperLib::Path& subjIntOut)
 //
 // caller takes responsibility for the returned memory
 //
 {
-   //// create a local copy and project to gnomonic
-   DgLocVector polyVec(v);
-   if (op.mainOp.megaVerbose) dgcout << "input polyVec(v): " << polyVec << std::endl;
-   clipRegion.gnomProj().convert(polyVec);
-   if (op.mainOp.megaVerbose) dgcout << " -> input: " << polyVec << std::endl;
+   subjIntOut.clear();
+   if (preclippedSph.size() < 3)
+      return new ClipperLib::Paths();
 
-   //// now create a clipper poly version
+   //// verify gnomonic horizon domain on actual vertices handed to the chart
+   const DgDVec3D& chartCenter = clipRegion.quadInfo().centerSph;
+   std::vector<DgDVec2D> subjGnom;
+   subjGnom.reserve(preclippedSph.size());
+   for (size_t i = 0; i < preclippedSph.size(); ++i) {
+      const DgDVec3D& sv = preclippedSph[i];
+      if (!sv.isFinite() || sv.dot(chartCenter) <= 0.05L) {
+         std::ostringstream msg;
+         msg << "pre-clipped vertex lies outside safe gnomonic horizon for quad "
+             << clipRegion.quadNum() << " (dot=" << sv.dot(chartCenter) << ")";
+         report(msg.str(), DgBase::Fatal);
+      }
+      subjGnom.push_back(projectSphToGnom(sv, dgg.geoRF(), clipRegion.gnomProj()));
+   }
+
+   //// choose a common safe internal gnomonic scale G for subject and mask
+   long double maxAbsCoord = 0.0L;
+   for (const DgDVec2D& bp : clipRegion.gnomBndryPts()) {
+      if (!std::isfinite(bp.x()) || !std::isfinite(bp.y())) {
+         throw DgClipperError(formatClipperContext(
+               "gnomonic_quad_boundary", dgg.projType(), clipRegion.quadNum(),
+               &bp, "gnomonic_metres", dgclip::kTargetGnomonicScale, nullptr,
+               "non-finite quad boundary coordinate"));
+      }
+      maxAbsCoord = std::max(maxAbsCoord, std::max(std::fabsl(bp.x()), std::fabsl(bp.y())));
+   }
+   for (const DgDVec2D& p0 : subjGnom) {
+      if (!std::isfinite(p0.x()) || !std::isfinite(p0.y())) {
+         throw DgClipperError(formatClipperContext(
+               "gnomonic_subject", dgg.projType(), clipRegion.quadNum(),
+               &p0, "gnomonic_metres", dgclip::kTargetGnomonicScale, nullptr,
+               "non-finite gnomonic subject coordinate"));
+      }
+      maxAbsCoord = std::max(maxAbsCoord, std::max(std::fabsl(p0.x()), std::fabsl(p0.y())));
+   }
+
+   const long double gnomScale =
+         dgclip::selectSafeGnomonicScale(maxAbsCoord, ClipperLib::hiRange);
+   if (!(gnomScale > 0.0L) || !std::isfinite(gnomScale)) {
+      const DgDVec2D extent(maxAbsCoord, maxAbsCoord);
+      throw DgClipperError(formatClipperContext(
+            "gnomonic_scale_selection", dgg.projType(), clipRegion.quadNum(),
+            &extent, "gnomonic_metres", gnomScale, nullptr,
+            "unable to select safe internal gnomonic scale"));
+   }
+   effectiveScaleOut = gnomScale;
+
+   ensureGnomonicQuadContour(clipRegion, gnomScale, dgg.projType());
+
+   //// now create a clipper poly version at the common scale G
    ClipperLib::Paths clpPoly(1);
+   clpPoly[0].reserve(subjGnom.size());
+   subjIntOut.reserve(subjGnom.size());
 
-   for (int i = 0; i < polyVec.size(); i++) {
-      const DgDVec2D& p0 = *clipRegion.gnomProj().getAddress(polyVec[i]);
-
+   for (size_t i = 0; i < subjGnom.size(); i++) {
+      const DgDVec2D& p0 = subjGnom[i];
       if (op.mainOp.megaVerbose) dgcout << "clipper: \n" << " i: " << i << " " << p0 << std::endl;
 
-      clpPoly[0] <<
-           ClipperLib::IntPoint(clipperFactor * p0.x(), clipperFactor * p0.y());
+      const ClipperLib::IntPoint ip = checkedToClipperPoint(
+            p0, gnomScale, "gnomonic_subject", dgg.projType(),
+            clipRegion.quadNum(), "gnomonic_metres");
+      clpPoly[0] << ip;
+      subjIntOut.push_back(ip);
    }
 
    //// find the intersections
 
-   ClipperLib::Clipper c;
-   c.AddPaths(clpPoly, ClipperLib::ptSubject, true);
-   c.AddPaths(clipRegion.gnomBndry(), ClipperLib::ptClip, true);
-
    ClipperLib::Paths* solution = new ClipperLib::Paths();
-   c.Execute(ClipperLib::ctIntersection, *solution,
-                  ClipperLib::pftNonZero, ClipperLib::pftNonZero);
+   ClipperLib::Clipper c;
+   const bool subjAccepted = c.AddPaths(clpPoly, ClipperLib::ptSubject, true);
+   const bool clipAccepted = c.AddPaths(clipRegion.gnomBndry(), ClipperLib::ptClip, true);
+
+   if (subjAccepted && clipAccepted) {
+      if (!c.Execute(ClipperLib::ctIntersection, *solution,
+                     ClipperLib::pftNonZero, ClipperLib::pftNonZero)) {
+         delete solution;
+         throw DgClipperError(formatClipperContext(
+               "gnomonic_intersection_execute", dgg.projType(),
+               clipRegion.quadNum(), nullptr, "gnomonic_metres", gnomScale,
+               nullptr, "Clipper::Execute returned false"));
+      }
+   }
 
    return solution;
 } // ClipperLib::Paths* SubOpGen::intersectPolyWithQuad
 
 static DgDVec3D unitVector(const DgGeoCoord& point)
 {
-   return DgDVec3D::fromLatLon(point.lat(), point.lon());
+   return DgDVec3D::fromLatLon(point.lat(), point.lon()).normalized();
 }
 
 static std::vector<DgDVec3D> sphericalRing(const DgPolygon& ring, const DgGeoSphRF& geo)
@@ -839,71 +1502,10 @@ static std::vector<DgDVec3D> sphericalRing(const DgPolygon& ring, const DgGeoSph
    return vertices;
 }
 
-// The directions along the chord trace the minor great-circle arc. Clip the
-// chord parameter to the four inward half-spaces of the spherical quad.
-static bool arcMeetsQuad(const DgDVec3D& a, const DgDVec3D& b,
-                         const std::array<DgDVec3D, 4>& normals)
-{
-   long double enter = 0.0L, leave = 1.0L;
-   for (const DgDVec3D& normal : normals) {
-      const long double da = normal.dot(a), db = normal.dot(b);
-      if (da < 0 && db < 0) return false;
-      if (da < 0) enter = std::max(enter, da / (da - db));
-      if (db < 0) leave = std::min(leave, da / (da - db));
-      if (enter > leave) return false;
-   }
-   return true;
-}
-
-// The gnomonic clipper supports rings in an open hemisphere. The antipode
-// of a ring vertex is therefore outside. Count signed boundary crossings
-// from the query to that antipode, using a half-open test at ring vertices.
-static bool ringContains(const std::vector<DgDVec3D>& ring, const DgDVec3D& query)
-{
-   const DgDVec3D outside = -1.0L * ring.front();
-   const DgDVec3D normal = query.cross(outside);
-   const DgDVec3D fromQuery = normal.cross(query);
-   const DgDVec3D toOutside = outside.cross(normal);
-   int winding = 0;
-   DgDVec3D prev = ring.back();
-   long double prevSide = normal.dot(prev);
-   for (const DgDVec3D& vertex : ring) {
-      const long double side = normal.dot(vertex);
-      if ((prevSide > 0) != (side > 0)) {
-         const long double fraction = prevSide / (prevSide - side);
-         const DgDVec3D crossing = DgDVec3D::fracPoint(prev, vertex, fraction);
-         if (fromQuery.dot(crossing) >= 0 && toOutside.dot(crossing) >= 0)
-            winding += side > 0 ? 1 : -1;
-      }
-      prev = vertex;
-      prevSide = side;
-   }
-   return winding != 0;
-}
-
-static bool ringMeetsQuad(const std::vector<DgDVec3D>& ring, const DgQuadClipRegion& quad)
-{
-   if (ring.size() < 3) return false;
-   const auto& normals = quad.edgeNormals();
-   // Most quads can be excluded by a single separating edge plane.
-   for (const DgDVec3D& normal : normals) {
-      if (std::none_of(ring.begin(), ring.end(), [&](const DgDVec3D& vertex) {
-             return normal.dot(vertex) >= 0;
-          }))
-         return false;
-   }
-   DgDVec3D prev = ring.back();
-   for (const DgDVec3D& vertex : ring) {
-      if (arcMeetsQuad(prev, vertex, normals)) return true;
-      prev = vertex;
-   }
-   // With no boundary arc in the quad, the ring covers all of it or none.
-   return ringContains(ring, unitVector(quad.gnomProj().proj0()));
-}
-
 //////////////////////////////////////////////////////////////////////////////
 void
 SubOpGen::processOneClipPoly (DgPolygon& polyIn, const DgIDGGBase& dgg,
+             const DgQuadSeams& seams,
              DgQuadClipRegion clipRegions[], DgInShapefileAtt* pAttributeFile)
 {
    if (op.mainOp.megaVerbose) dgcout << "processOneClipPoly input: " << polyIn << std::endl;
@@ -915,52 +1517,85 @@ SubOpGen::processOneClipPoly (DgPolygon& polyIn, const DgIDGGBase& dgg,
 
    if (op.mainOp.megaVerbose) dgcout << "densified: " << polyIn << std::endl;
 
-   const auto exterior = sphericalRing(polyIn, dgg.geoRF());
+   const auto rawExterior = sphericalRing(polyIn, dgg.geoRF());
+   DgSphRing exteriorRing;
+   std::string ringErr;
+   const DgSphRingStatus extStatus =
+         DgSphClip::buildRing(rawExterior, exteriorRing, &ringErr);
+   if (extStatus == DgSphRingStatus::TooFewVertices) return;
+   if (extStatus != DgSphRingStatus::OK) {
+      report("processOneClipPoly(): " + ringErr, DgBase::Fatal);
+   }
 
 #ifdef USE_GDAL
-   // Keep the Snyder-space path for holes whose vertices share an owner.
+   // Allow the fast Q2DD-space hole shortcut ONLY when geometric checks place
+   // every vertex strictly inside the intended quad interior (positive margin
+   // from all four true spherical quad seams).
    struct HoleRing {
-      int owner;
-      std::vector<DgDVec3D> vertices; // needed for multi-quad holes
+      int strictOwner;
+      std::shared_ptr<DgSphRing> ring;
    };
    std::vector<HoleRing> holeRings;
    if (useHoles) {
+      static constexpr long double kHoleInteriorMargin = 1.0e-9L;
       for (const DgPolygon* hole : polyIn.holes()) {
-         DgLocVector vertices(*hole);
-         dgg.q2ddRF().convert(vertices);
-         HoleRing ring = {-1, {}};
-         if (vertices.size()) ring.owner = dgg.q2ddRF().getAddress(vertices[0])->quadNum();
-         for (int i = 1; i < vertices.size(); ++i) {
-            if (dgg.q2ddRF().getAddress(vertices[i])->quadNum() != ring.owner) {
-               ring.owner = -1;
-               ring.vertices = sphericalRing(*hole, dgg.geoRF());
+         const auto rawHole = sphericalRing(*hole, dgg.geoRF());
+         std::shared_ptr<DgSphRing> sphHole(new DgSphRing());
+         std::string holeErr;
+         const DgSphRingStatus hStatus =
+               DgSphClip::buildRing(rawHole, *sphHole, &holeErr);
+         if (hStatus == DgSphRingStatus::TooFewVertices) continue;
+         if (hStatus != DgSphRingStatus::OK) {
+            report("processOneClipPoly() hole: " + holeErr, DgBase::Fatal);
+         }
+
+         int strictOwner = -1;
+         for (int qCand = 1; qCand <= 10; ++qCand) {
+            const DgQuadInfo& qi = seams.quad(qCand);
+            bool allStrictlyInside = true;
+            for (const DgDVec3D& sv : sphHole->vertices) {
+               for (int e = 0; e < 4; ++e) {
+                  if (sv.dot(qi.edges[e].inwardNormal) <= kHoleInteriorMargin) {
+                     allStrictlyInside = false;
+                     break;
+                  }
+               }
+               if (!allStrictlyInside) break;
+            }
+            if (allStrictlyInside) {
+               strictOwner = qCand;
                break;
             }
          }
-         holeRings.push_back(std::move(ring));
+         holeRings.push_back({ strictOwner, std::move(sphHole) });
       }
    }
 #endif
 
    for (int q = 1; q < 11; q++) {
-      if (!ringMeetsQuad(exterior, clipRegions[q])) continue;
+      DgQuadClipRegion& cr = clipRegions[q];
+      const DgQuadInfo& qi = cr.quadInfo();
+      const std::array<DgDVec3D, 4> trueNormals = {
+         qi.edges[0].inwardNormal,
+         qi.edges[1].inwardNormal,
+         qi.edges[2].inwardNormal,
+         qi.edges[3].inwardNormal
+      };
 
-      const DgGeoCoord& center = clipRegions[q].gnomProj().proj0();
-      for (int i = 0; i < polyIn.size(); ++i) {
-         if (DgGeoCoord::gcDist(*dgg.geoRF().getAddress(polyIn[i]), center, false) >= 90.0L) {
-            dgcerr << "ERROR: polygon intersects quad #" << q
-                   << " but a vertex is at least 90 degrees from the quad center."
-                   << std::endl << polyIn << std::endl;
-            report("break-up polygon or reorient grid", DgBase::Fatal);
-         }
-      }
+      if (!DgSphClip::ringMeetsConvexRegion(exteriorRing, trueNormals, qi.centerSph))
+         continue;
+
+      std::vector<DgDVec3D> preclippedSph;
+      DgSphClip::preclipRingToWindow(exteriorRing, cr.preclipWindow(), preclippedSph);
+      if (preclippedSph.size() < 3) continue;
 
       if (op.mainOp.megaVerbose) dgcout << "INTERSECTING quad " << q << std::endl;
 
-      if (op.mainOp.megaVerbose) dgcout << "input: " << polyIn << std::endl;
-
+      long double effectiveGnomScale = 0.0L;
+      ClipperLib::Path subjInt;
       ClipperLib::Paths* solution =
-                intersectPolyWithQuad (polyIn, clipRegions[q]);
+                intersectPolyWithQuad (preclippedSph, dgg, cr,
+                                       effectiveGnomScale, subjInt);
 
       if (solution->size() == 0) {
          if (op.mainOp.megaVerbose)
@@ -974,146 +1609,185 @@ SubOpGen::processOneClipPoly (DgPolygon& polyIn, const DgIDGGBase& dgg,
       if (op.mainOp.megaVerbose)
          dgcout << solution->size() << " intersections FOUND in quad " << q << std::endl;
 
-      clipRegions[q].setIsQuadUsed(true);
-
-      ////// now convert back to Snyder and add to the clipRegions
-      DgQuadClipRegion& cr = clipRegions[q];
 #ifdef USE_GDAL
-      std::vector<size_t> quadHoles;
-      for (size_t h = 0; h < holeRings.size(); ++h) {
-         if (holeRings[h].owner == q || ringMeetsQuad(holeRings[h].vertices, cr))
-            quadHoles.push_back(h);
-      }
+      bool quadHolesBuilt = false;
+      std::vector<DgClippingHole> quadPreparedHoles;
 #endif
+      auto updateIJBounds = [&](const DgDVec2D& pt) {
+         DgLocation* tloc = dgg.ccFrame().makeLocation(pt);
+         dgg.grid2D().convert(tloc);
+         const DgIVec2D& coord = *dgg.grid2D().getAddress(*tloc);
+
+         if (coord.i() < cr.offset().i())
+            cr.setOffset(DgIVec2D(coord.i(), cr.offset().j()));
+
+         if (coord.j() < cr.offset().j())
+            cr.setOffset(DgIVec2D(cr.offset().i(), coord.j()));
+
+         if (coord.i() > cr.upperRight().i())
+            cr.setUpperRight(DgIVec2D(coord.i(), cr.upperRight().j()));
+
+         if (coord.j() > cr.upperRight().j())
+            cr.setUpperRight(DgIVec2D(cr.upperRight().i(), coord.j()));
+
+         delete tloc;
+      };
+
       for (size_t i = 0; i < solution->size(); i++) {
 
-         DgPolygon locv(cr.gnomProj());
+         // Convert every clipped vertex into quad q's Q2DD frame using true
+         // seam identification, genuine-interior preservation, exact spherical
+         // crossing recovery, and affine seam transfer.
+         std::vector<DgDVec2D> q2ddVerts;
+         q2ddVerts.reserve((*solution)[i].size());
          for (size_t j = 0; j < (*solution)[i].size(); j++) {
-            DgDVec2D p0 = DgDVec2D(invClipperFactor * (*solution)[i][j].X,
-                        invClipperFactor * (*solution)[i][j].Y);
-            DgLocation* tloc = cr.gnomProj().makeLocation(p0);
-
-            locv.push_back(*tloc);
-            delete tloc;
+            const DgDVec2D q2 = convertClippedVertexToQ2DD(
+                  (*solution)[i][j], effectiveGnomScale, dgg, seams, cr,
+                  preclippedSph, subjInt);
+            if (q2ddVerts.empty() || q2ddVerts.back().distance(q2) > 1.0e-15L)
+               q2ddVerts.push_back(q2);
+         }
+         while (q2ddVerts.size() > 1 &&
+                q2ddVerts.back().distance(q2ddVerts.front()) <= 1.0e-15L) {
+            q2ddVerts.pop_back();
          }
 
-         if (op.mainOp.megaVerbose) dgcout << "locv: " << locv << std::endl;
+         if (q2ddVerts.size() < 3) continue;
 
-         dgg.geoRF().convert(locv);
-
-         if (op.mainOp.megaVerbose) dgcout << "->" << locv << std::endl;
-
-         dgg.q2ddRF().convert(locv);
-
-         if (op.mainOp.megaVerbose) dgcout << "->" << locv << std::endl;
-
-         // add the intersection to our clipper list
-
-         ClipperLib::Paths cfinVerts(1);
-         for (int j = 0; j < locv.size(); j++) {
-
-            const DgQ2DDCoord& qc = *dgg.q2ddRF().getAddress(locv[j]);
-            const DgDVec2D& p0 = qc.coord();
-
-            // update the bounding box
-            if (p0.x() < cr.minx()) cr.setMinx(p0.x());
-            if (p0.y() < cr.miny()) cr.setMiny(p0.y());
-            if (p0.x() > cr.maxx()) cr.setMaxx(p0.x());
-            if (p0.y() > cr.maxy()) cr.setMaxy(p0.y());
-
-            if (qc.quadNum() != q)
-               report("intersect poly crosses quad boundary; adjust "
-                   "nudge", DgBase::Fatal);
-
-            cfinVerts[0] << ClipperLib::IntPoint(clipperFactor * p0.x(),
-                                          clipperFactor * p0.y());
-         }
-
-         // start building the clipping poly definition
+         // Build the clipping poly in the representation this backend consumes
+         // and discard contours that collapse in that representation.
          DgClippingPoly clipPoly;
-         clipPoly.exterior = cfinVerts;
+         long double pieceMinX = std::numeric_limits<long double>::max();
+         long double pieceMinY = std::numeric_limits<long double>::max();
+         long double pieceMaxX = std::numeric_limits<long double>::lowest();
+         long double pieceMaxY = std::numeric_limits<long double>::lowest();
 
-#ifdef USE_GDAL
-         if (polyclipAlgo == GDAL_POLYCLIP) {
-            // Quad preparation always uses Clipper. Reuse those rounded
-            // Snyder-space boundaries, so clipper_scale_factor still affects
-            // either cell intersection algorithm.
-            OGRLinearRing ring;
-            for (const ClipperLib::IntPoint& point : cfinVerts[0])
-               ring.addPoint(static_cast<double>(point.X) *
-                                static_cast<double>(invClipperFactor),
-                             static_cast<double>(point.Y) *
-                                static_cast<double>(invClipperFactor));
-            ring.closeRings();
-            clipPoly.gdalExterior.addRing(&ring);
-         }
-         for (size_t h : quadHoles) {
-            DgPolygon theHole(*polyIn.holes()[h]);
-            DgClippingHole clipHole;
-
-            if (holeRings[h].owner == q) {
-               clipHole.isGnomonic = false; // use snyder
-               dgg.q2ddRF().convert(theHole);
-
-               DgPolygon ccHole(dgg.ccFrame());
-               for (int i = 0; i < theHole.size(); i++) {
-                  const DgQ2DDCoord& q2v = *dgg.q2ddRF().getAddress(theHole[i]);
-                  DgLocation* tloc = dgg.ccFrame().makeLocation(q2v.coord());
-                  ccHole.push_back(*tloc);
-                  delete tloc;
-               }
-
-               theHole = ccHole;
-
-            } else {
-               clipHole.isGnomonic = true; // use gnomonic
-               cr.gnomProj().convert(theHole);
+         if (polyclipAlgo == CLIPPER1) {
+            const long double q2ddScale = static_cast<long double>(clipperFactor);
+            ClipperLib::Paths cfinVerts(1);
+            cfinVerts[0].reserve(q2ddVerts.size());
+            for (const DgDVec2D& p0 : q2ddVerts) {
+               const ClipperLib::IntPoint ip = checkedToClipperPoint(
+                     p0, q2ddScale, "q2dd_exterior", dgg.projType(), q, "q2dd");
+               cfinVerts[0] << ip;
+               const long double qx = static_cast<long double>(ip.X) * invClipperFactor;
+               const long double qy = static_cast<long double>(ip.Y) * invClipperFactor;
+               pieceMinX = std::min(pieceMinX, std::min(p0.x(), qx));
+               pieceMinY = std::min(pieceMinY, std::min(p0.y(), qy));
+               pieceMaxX = std::max(pieceMaxX, std::max(p0.x(), qx));
+               pieceMaxY = std::max(pieceMaxY, std::max(p0.y(), qy));
             }
 
-            OGRPolygon* ogrPoly = DgOutGdalFile::createPolygon(theHole);
+            bool usable = std::fabs(ClipperLib::Area(cfinVerts[0])) > 0.0;
+            if (!usable) {
+               ClipperLib::Paths simplified;
+               ClipperLib::SimplifyPolygon(cfinVerts[0], simplified,
+                                           ClipperLib::pftNonZero);
+               usable = !simplified.empty();
+            }
+            if (!usable) continue;
 
-            clipHole.hole = *ogrPoly;
-            delete ogrPoly;
+            // Pad bounding box conservatively to cover cell rounding in CLIPPER1.
+            pieceMinX -= invClipperFactor;
+            pieceMinY -= invClipperFactor;
+            pieceMaxX += invClipperFactor;
+            pieceMaxY += invClipperFactor;
 
-            clipPoly.holes.push_back(clipHole);
+            clipPoly.exterior = std::move(cfinVerts);
          }
+#ifdef USE_GDAL
+         else {
+            OGRLinearRing ring;
+            for (const DgDVec2D& p0 : q2ddVerts) {
+               const double dx = static_cast<double>(p0.x());
+               const double dy = static_cast<double>(p0.y());
+               ring.addPoint(dx, dy);
+               pieceMinX = std::min(pieceMinX, std::min(p0.x(), static_cast<long double>(dx)));
+               pieceMinY = std::min(pieceMinY, std::min(p0.y(), static_cast<long double>(dy)));
+               pieceMaxX = std::max(pieceMaxX, std::max(p0.x(), static_cast<long double>(dx)));
+               pieceMaxY = std::max(pieceMaxY, std::max(p0.y(), static_cast<long double>(dy)));
+            }
+            ring.closeRings();
+            clipPoly.gdalExterior.addRing(&ring);
+
+            const double gdalArea = clipPoly.gdalExterior.get_Area();
+            if (!(gdalArea > 0.0) || !std::isfinite(gdalArea)) continue;
+
+            const long double epsPad = 16.0L * static_cast<long double>(DBL_EPSILON);
+            pieceMinX -= epsPad;
+            pieceMinY -= epsPad;
+            pieceMaxX += epsPad;
+            pieceMaxY += epsPad;
+         }
+
+         if (!quadHolesBuilt) {
+            for (size_t h = 0; h < holeRings.size(); ++h) {
+               const HoleRing& hr = holeRings[h];
+               const bool meets =
+                     (hr.strictOwner == q) ||
+                     DgSphClip::ringMeetsConvexRegion(
+                           *hr.ring, cr.preclipWindow().normals,
+                           cr.preclipWindow().center);
+               if (!meets) continue;
+
+               DgClippingHole clipHole;
+               if (hr.strictOwner == q) {
+                  clipHole.isGnomonic = false;
+                  clipHole.isPreclipped = false;
+                  OGRLinearRing ring;
+                  for (const DgDVec3D& sv : hr.ring->vertices) {
+                     DgGeoCoord gc(sv.lon(), sv.lat());
+                     gc.normalize();
+                     DgLocation* tloc = dgg.geoRF().makeLocation(gc);
+                     dgg.q2ddRF().convert(tloc);
+                     const DgQ2DDCoord q2v = *dgg.q2ddRF().getAddress(*tloc);
+                     delete tloc;
+                     ring.addPoint(static_cast<double>(q2v.coord().x()),
+                                   static_cast<double>(q2v.coord().y()));
+                  }
+                  ring.closeRings();
+                  OGRPolygon* ogrPoly = new OGRPolygon();
+                  ogrPoly->addRing(&ring);
+                  clipHole.hole = wrapOGRGeometry(ogrPoly);
+               } else {
+                  clipHole.isGnomonic = true;
+                  clipHole.sphRing = hr.ring;
+                  clipHole.hole = buildNormalizedGnomonicHole(
+                        *hr.ring, dgg.geoRF(), cr.gnomProj(),
+                        cr.preclipWindow(), dgg.projType(), q,
+                        clipHole.isPreclipped);
+               }
+               if (clipHole.hole)
+                  quadPreparedHoles.push_back(std::move(clipHole));
+            }
+            quadHolesBuilt = true;
+         }
+
+         clipPoly.holes = quadPreparedHoles;
 #endif
-         // store the clipping poly definition
-         clipRegions[q].clpPolys().push_back(clipPoly);
+         // Accept usable contour: mark quad used, update bounds, store poly and attributes.
+         cr.setIsQuadUsed(true);
+         if (pieceMinX < cr.minx()) cr.setMinx(pieceMinX);
+         if (pieceMinY < cr.miny()) cr.setMiny(pieceMinY);
+         if (pieceMaxX > cr.maxx()) cr.setMaxx(pieceMaxX);
+         if (pieceMaxY > cr.maxy()) cr.setMaxy(pieceMaxY);
+
+         cr.clpPolys().push_back(std::move(clipPoly));
 
          //// add the attributes for this polygon
          if (op.outOp.buildShapeFileAttributes) {
             const std::set<DgDBFfield>& fields = pAttributeFile->curObjFields();
-            clipRegions[q].polyFields().push_back(fields);
+            cr.polyFields().push_back(fields);
          }
 
          //// update the i,j bounds for this quad
-
-         for (int j = 0; j < locv.size(); j++) {
-
-            DgLocation* tloc = dgg.ccFrame().makeLocation(
-                               dgg.q2ddRF().getAddress(locv[j])->coord());
-
-            dgg.grid2D().convert(tloc);
-            const DgIVec2D& coord = *dgg.grid2D().getAddress(*tloc);
-
-            if (coord.i() < clipRegions[q].offset().i())
-               clipRegions[q].setOffset(
-                  DgIVec2D(coord.i(), clipRegions[q].offset().j()));
-
-            if (coord.j() < clipRegions[q].offset().j())
-               clipRegions[q].setOffset(
-                  DgIVec2D(clipRegions[q].offset().i(), coord.j()));
-
-            if (coord.i() > clipRegions[q].upperRight().i())
-               clipRegions[q].setUpperRight(
-                DgIVec2D(coord.i(), clipRegions[q].upperRight().j()));
-
-            if (coord.j() > clipRegions[q].upperRight().j())
-               clipRegions[q].setUpperRight(
-                DgIVec2D(clipRegions[q].upperRight().i(), coord.j()));
-
-            delete tloc;
+         for (const DgDVec2D& p0 : q2ddVerts)
+            updateIJBounds(p0);
+         if (polyclipAlgo == CLIPPER1) {
+            updateIJBounds(DgDVec2D(pieceMinX, pieceMinY));
+            updateIJBounds(DgDVec2D(pieceMaxX, pieceMinY));
+            updateIJBounds(DgDVec2D(pieceMaxX, pieceMaxY));
+            updateIJBounds(DgDVec2D(pieceMinX, pieceMaxY));
          }
       }
 
@@ -1137,138 +1811,40 @@ SubOpGen::createClipRegions (const DgIDGGBase& dgg,
       clipRegions[q].setUpperRight(DgIVec2D(0, 0));
    }
 
-   // create the gnomonic quad boundaries to clip against
-
+   // Build canonical true spherical quad boundaries and enlarged pre-clip windows
    if (op.mainOp.megaVerbose)
-      dgcout << "creating gnomonic quad boundaries..." << std::endl;
+      dgcout << "creating canonical gnomonic quad boundaries..." << std::endl;
 
-   //// find center for gnomonic; use a dummy diamond
-
-   DgRFNetwork tmpNet;
-   const DgContCartRF* ccRFptr = DgContCartRF::makeRF(tmpNet);
-   const DgContCartRF& ccRF = *ccRFptr;
-   const DgDmdD4Grid2DS* dmd =
-        DgDmdD4Grid2DS::makeRF(tmpNet, ccRF, 1, 4, true, false);
-
-   const DgDmdD4Grid2D& dmd0 =
-        *(dynamic_cast<const DgDmdD4Grid2D*>(dmd->grids()[0]));
-
-   // generate the center on the dummy grid
-
-   DgLocation cent;
-   dmd0.setPoint(DgIVec2D(0, 0), cent);
-   ccRF.convert(&cent);
-
-   // generate the boundary on the dummy grid; adjust the boundary so
-   // it will definately be on the quad after reprojection
-
-   DgPolygon verts;
-   dmd0.setVertices(DgIVec2D(0, 0), verts);
-   ccRF.convert(verts);
-
-   if (op.mainOp.megaVerbose) dgcout << "verts:\n" << verts << std::endl;
-
-   // lower left
-
-   DgDVec2D p = *ccRF.getAddress(verts[0]);
-   p += DgDVec2D(0.0, nudge);
-   DgLocation* tloc = ccRF.makeLocation(p);
-   verts.setLoc(0, *tloc);
-   delete tloc;
-
-   // lower right
-
-   p = *ccRF.getAddress(verts[1]);
-   p += DgDVec2D(-2.0 * nudge, nudge);
-   tloc = ccRF.makeLocation(p);
-   verts.setLoc(1, *tloc);
-   delete tloc;
-
-   // upper right
-
-   p = *ccRF.getAddress(verts[2]);
-   p += DgDVec2D(0.0, -nudge);
-   tloc = ccRF.makeLocation(p);
-   verts.setLoc(2, *tloc);
-   delete tloc;
-
-   // upper left
-
-   p = *ccRF.getAddress(verts[3]);
-   p += DgDVec2D(2.0 * nudge, -nudge);
-   tloc = ccRF.makeLocation(p);
-   verts.setLoc(3, *tloc);
-   delete tloc;
-
-   if (op.mainOp.megaVerbose) dgcout << "(nudge) ->" << verts << std::endl;
+   DgQuadSeams seams(dgg.projTriRF().sphIcosa());
 
    for (int q = 1; q < 11; q++) {
 
       if (op.mainOp.megaVerbose) dgcout << "quad " << q << std::endl;
 
-      // find gnomonic projection center for this quad
+      const DgQuadInfo& qi = seams.quad(q);
+      clipRegions[q].setQuadInfo(qi);
+      clipRegions[q].setPreclipWindow(DgSphClip::buildEnlargedWindow(qi, 15.0L));
 
-      tloc = dgg.q2ddRF().makeLocation(
-                            DgQ2DDCoord(q, *ccRF.getAddress(cent)));
-
-      if (op.mainOp.megaVerbose) dgcout << "center: " << *tloc;
-
-      dgg.geoRF().convert(tloc);
-
-      if (op.mainOp.megaVerbose) dgcout << " -> " << *tloc << std::endl;
+      DgGeoCoord centerGeo(qi.centerSph.lon(), qi.centerSph.lat());
+      centerGeo.normalize();
 
       clipRegions[q].setGnomProj(DgProjGnomonicRF::makeRF(dgg.network(),
            std::string("gnom") + dgg::util::to_string(q, 2),
-           *dgg.geoRF().getAddress(*tloc)));
-
-      delete tloc;
+           centerGeo));
 
       Dg2WayGeoProjConverter(dgg.geoRF(), clipRegions[q].gnomProj());
 
-      // now find gnomonic quad boundary
-
-      // kludge to jump nets
-
-      DgPolygon v0(dgg.q2ddRF());
-      for (int i = 0; i < verts.size(); i++)
-      {
-         tloc = dgg.q2ddRF().makeLocation(
-                               DgQ2DDCoord(q, *ccRF.getAddress(verts[i])));
-         v0.push_back(*tloc);
-         delete tloc;
+      // Store the unscaled true quad corners in gnomonic metres; the integer
+      // Clipper contour is built and cached per effective internal scale G on demand.
+      clipRegions[q].gnomBndryPts().clear();
+      clipRegions[q].gnomBndryPts().reserve(4);
+      for (int c = 0; c < 4; ++c) {
+         clipRegions[q].gnomBndryPts().push_back(
+               projectSphToGnom(qi.corners[c].sph, dgg.geoRF(),
+                                clipRegions[q].gnomProj()));
       }
-
-      if (op.mainOp.megaVerbose)
-	  dgcout << v0 << std::endl;
-
-      dgg.geoRF().convert(v0);
-
-      if (op.mainOp.megaVerbose)
-	  dgcout << " -> " << v0 << std::endl;
-
-      // The great circles through these nudged corners are straight lines
-      // in the quad's gnomonic plane, just like the edges used by Clipper.
-      const auto corners = sphericalRing(v0, dgg.geoRF());
-      const DgDVec3D center = unitVector(clipRegions[q].gnomProj().proj0());
-      std::array<DgDVec3D, 4> normals;
-      for (size_t i = 0; i < normals.size(); ++i) {
-         normals[i] = corners[i].cross(corners[(i + 1) % normals.size()]);
-         if (normals[i].dot(center) < 0) normals[i] *= -1.0L;
-      }
-      clipRegions[q].setEdgeNormals(normals);
-      clipRegions[q].gnomProj().convert(v0);
-
-      if (op.mainOp.megaVerbose)
-	  dgcout << " -> " << v0 << std::endl;
-
-      // finally store the boundary as a clipper polygon
-      ClipperLib::Path contour;
-      for (int i = 0; i < v0.size(); i++) {
-         const DgDVec2D& p0 = *clipRegions[q].gnomProj().getAddress(v0[i]);
-         contour << ClipperLib::IntPoint( clipperFactor*p0.x() , clipperFactor*p0.y() );
-      }
-
-      clipRegions[q].gnomBndry().push_back(contour);
+      clipRegions[q].gnomBndry().clear();
+      clipRegions[q].setGnomBndryScale(0.0L);
    }
 
    // load the clipping polygons or points
@@ -1321,7 +1897,7 @@ SubOpGen::createClipRegions (const DgIDGGBase& dgg,
                if (regionFile.isEOF()) break;
 
                // add to the clipRegions
-               processOneClipPoly(v, dgg, clipRegions, pAttributeFile);
+               processOneClipPoly(v, dgg, seams, clipRegions, pAttributeFile);
             }
          } else { // point file
 
@@ -1481,7 +2057,7 @@ SubOpGen::createClipRegions (const DgIDGGBase& dgg,
                              op.outOp.edgeCrossings);
 
         // add to the clipRegions
-        processOneClipPoly(verts, dgg, clipRegions, NULL);
+        processOneClipPoly(verts, dgg, seams, clipRegions, NULL);
 
         delete loc;
       }

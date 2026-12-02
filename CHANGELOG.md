@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 All changes are by Kevin Sahr, unless otherwise noted.
 
+## [9.4] - 2026-12-01
+### Fixed
+-  numerical issues in polygon clipping at high resolutions along the quad edges
+
 ## [9.32] - 2026-11-26
 ### Fixed
 - polygon clipping bug where arcs that crossed quads without a contained vertex were dropped

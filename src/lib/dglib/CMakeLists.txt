@@ -96,6 +96,7 @@ add_library(dglib
    lib/DgProjIVEA.cpp
    lib/DgProjIcosaGnomonic.cpp
    lib/DgProjTriRF.cpp
+   lib/DgQuadSeams.cpp
    lib/DgRandom.cpp
    lib/DgQuadtreeRF.cpp
    lib/DgQuadtreeStringRF.cpp
@@ -103,6 +104,7 @@ add_library(dglib
    lib/DgRFBase.cpp
    lib/DgRFNetwork.cpp
    lib/DgSeriesConverter.cpp
+   lib/DgSphClip.cpp
    lib/DgSqrD4Grid2D.cpp
    lib/DgSqrD4Grid2DS.cpp
    lib/DgSqrD8Grid2D.cpp
@@ -139,6 +141,7 @@ add_library(dglib
    include/dglib/DgBoundedRFBase0.h
    include/dglib/DgBoundedRFS2D.h
    include/dglib/DgCell.h
+   include/dglib/DgClipperScale.h
    include/dglib/DgColor.h
    include/dglib/DgConstants.h
    include/dglib/DgContCartRF.h
@@ -243,6 +246,7 @@ add_library(dglib
    include/dglib/DgProjIVEA.h
    include/dglib/DgProjIcosaGnomonic.h
    include/dglib/DgProjTriRF.h
+   include/dglib/DgQuadSeams.h
    include/dglib/DgRadixString.h
    include/dglib/DgRandom.h
    include/dglib/DgQuadtreeRF.h
@@ -254,6 +258,7 @@ add_library(dglib
    include/dglib/DgRunningStats.h
    include/dglib/DgSeriesConverter.h
    include/dglib/DgSpatialDB.h
+   include/dglib/DgSphClip.h
    include/dglib/DgSphereConverter.h
    include/dglib/DgSqrD4Grid2D.h
    include/dglib/DgSqrD4Grid2DS.h

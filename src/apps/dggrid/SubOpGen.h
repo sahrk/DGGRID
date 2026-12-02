@@ -26,6 +26,7 @@
 #define SUBOPGEN_H
 
 #include <array>
+#include <memory>
 #include <set>
 #include <map>
 #include <limits>
@@ -38,6 +39,8 @@
 #include <dglib/DgDVec3D.h>
 #include <dglib/DgIVec2D.h>
 #include <dglib/DgProjGnomonicRF.h>
+#include <dglib/DgQuadSeams.h>
+#include <dglib/DgSphClip.h>
 #include <dglib/DgInShapefileAtt.h>
 #include "SubOpBasicMulti.h"
 
@@ -57,11 +60,17 @@ struct OpBasic;
 #ifdef USE_GDAL
 struct DgClippingHole {
 
-   // is projection quad gnomonic or quad snyder?
-   bool isGnomonic;
+   // is projection quad gnomonic or quad Q2DD?
+   bool isGnomonic = false;
 
-   // the hole
-   OGRPolygon hole;
+   // true if a gnomonic hole was pre-clipped to the quad's enlarged window
+   bool isPreclipped = false;
+
+   // normalized valid OGRPolygon or OGRMultiPolygon for GEOS Contains()
+   std::shared_ptr<OGRGeometry> hole;
+
+   // retained spherical ring for ambiguous / pre-clipped holes
+   std::shared_ptr<DgSphRing> sphRing;
 };
 #endif
 
@@ -73,7 +82,7 @@ struct DgClippingPoly {
       ClipperLib::Paths exterior;
 
 #ifdef USE_GDAL
-      // Snyder-space exterior, using the same rounded vertices as Clipper.
+      // Q2DD-space exterior built directly from floating-point Q2DD vertices.
       OGRPolygon gdalExterior;
       // the holes for gdal containment
       std::vector<DgClippingHole> holes;
@@ -87,12 +96,12 @@ class DgQuadClipRegion {
    public:
 
       DgQuadClipRegion (void)
-           : isQuadUsed_ (false), gnomProj_ (0),
+           : isQuadUsed_ (false), gnomProj_ (0), gnomBndryScale_ (0.0L),
 	     overI_ (false), overJ_ (false), underI_ (false), underJ_ (false),
     minx_ (std::numeric_limits<long double>::max()),
     miny_ (std::numeric_limits<long double>::max()),
-    maxx_ (std::numeric_limits<long double>::min()),
-    maxy_ (std::numeric_limits<long double>::min()) { }
+    maxx_ (std::numeric_limits<long double>::lowest()),
+    maxy_ (std::numeric_limits<long double>::lowest()) { }
 
      ~DgQuadClipRegion (void) { }
 
@@ -120,8 +129,15 @@ class DgQuadClipRegion {
                                   { gnomProj_ = gnomProjIn; }
 
       ClipperLib::Paths& gnomBndry (void) { return gnomBndry_; }
-      const std::array<DgDVec3D, 4>& edgeNormals (void) const { return edgeNormals_; }
-      void setEdgeNormals (const std::array<DgDVec3D, 4>& normals) { edgeNormals_ = normals; }
+      const ClipperLib::Paths& gnomBndry (void) const { return gnomBndry_; }
+      std::vector<DgDVec2D>& gnomBndryPts (void) { return gnomBndryPts_; }
+      const std::vector<DgDVec2D>& gnomBndryPts (void) const { return gnomBndryPts_; }
+      long double gnomBndryScale (void) const { return gnomBndryScale_; }
+      void setGnomBndryScale (long double s) { gnomBndryScale_ = s; }
+      const DgQuadInfo& quadInfo (void) const { return quadInfo_; }
+      void setQuadInfo (const DgQuadInfo& info) { quadInfo_ = info; }
+      const DgSphWindow& preclipWindow (void) const { return preclipWindow_; }
+      void setPreclipWindow (const DgSphWindow& win) { preclipWindow_ = win; }
 
       // bounding box boundaries
       long double minx (void) const { return minx_; }
@@ -163,8 +179,11 @@ class DgQuadClipRegion {
 
       const DgProjGnomonicRF* gnomProj_; // gnomonic proj centered on this quad
 
-      ClipperLib::Paths gnomBndry_; // quad boundary in gnomonic
-      std::array<DgDVec3D, 4> edgeNormals_; // inward normals of the same spherical boundary
+      ClipperLib::Paths gnomBndry_; // quad boundary in gnomonic (cached at gnomBndryScale_)
+      std::vector<DgDVec2D> gnomBndryPts_; // true quad corners in gnomonic metres
+      long double gnomBndryScale_; // effective internal scale G of cached gnomBndry_
+      DgQuadInfo quadInfo_; // canonical true spherical quad topology and normals
+      DgSphWindow preclipWindow_; // enlarged convex spherical pre-clip window
 
       DgIVec2D offset_; // offset of min (i, j)
       DgIVec2D upperRight_; // (maxi, maxj) relative to offset
@@ -228,8 +247,13 @@ struct SubOpGen : public SubOpBasicMulti {
    bool evalCell (const DgIDGGBase& dgg, const DgContCartRF& cc1,
                   const DgDiscRF2D& grid, DgQuadClipRegion& clipRegion,
                   const DgIVec2D& add2D);
-   ClipperLib::Paths* intersectPolyWithQuad (const DgPolygon& v, DgQuadClipRegion& clipRegion);
+   ClipperLib::Paths* intersectPolyWithQuad (
+                  const std::vector<DgDVec3D>& preclippedSph,
+                  const DgIDGGBase& dgg, DgQuadClipRegion& clipRegion,
+                  long double& effectiveScaleOut,
+                  ClipperLib::Path& subjIntOut);
    void processOneClipPoly (DgPolygon& polyIn, const DgIDGGBase& dgg,
+             const DgQuadSeams& seams,
              DgQuadClipRegion clipRegions[], DgInShapefileAtt* pAttributeFile);
    void createClipRegions (const DgIDGGBase& dgg,
              DgQuadClipRegion clipRegions[], std::set<DgIVec2D> overageSet[],
@@ -256,7 +280,6 @@ struct SubOpGen : public SubOpBasicMulti {
    std::string clipCellsStr;   // input line of coarse clipping cells
    int nClipCellDensify;  // number of points-per-edge of densification for clipping cells
    //bool clipRandPts;      // clip randpts to polys
-   long double nudge;     // adjustment for quad intersection consistency
 
    bool doPointInPoly;                // perform pt-in-poly intersection
    bool doPolyIntersect;              // perform poly intersection

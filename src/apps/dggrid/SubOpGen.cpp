@@ -29,9 +29,11 @@
 
 #include <iostream>
 #include <set>
+#include <sstream>
 #include <cstdlib>
 
 #include "clipper.hpp"
+#include <dglib/DgClipperScale.h>
 #include <dglib/DgIVec2D.h>
 #include <dglib/DgInputStream.h>
 #include <dglib/DgInAIGenFile.h>
@@ -82,7 +84,7 @@ SubOpGen::SubOpGen (OpBasic& op, bool _activate)
      coarseCellClip (false), addressGen (false), useGDAL (false),
      clipAIGen (false), clipGDAL(false), clipShape(false), clipCellRes (0),
      addressFiles(false),
-     nClipCellDensify (1), nudge (0.001), doPointInPoly (true),
+     nClipCellDensify (1), doPointInPoly (true),
      doPolyIntersect (false), polyclipAlgo (CLIPPER1)
 {
    // turn-on/off the available sub operations
@@ -235,9 +237,6 @@ SubOpGen::setupOp (void)
    getParamValue(pList(), "geodetic_densify", geoDens, false);
    geoDens *= M_PI / 180.0;
 
-   nudge = 0.0000001;
-   //getParamValue(pList(), "quad_bndry_nudge", nudge, false);
-
    getParamValue(pList(), "clip_type", dummy, false);
    dummy = dgg::util::toUpper(dummy);
    if (dummy == "POLY_INTERSECT") {
@@ -253,7 +252,7 @@ SubOpGen::setupOp (void)
 #endif
 
    getParamValue(pList(), "clipper_scale_factor", clipperFactor, false);
-   invClipperFactor = 1.0L / clipperFactor;
+   invClipperFactor = 1.0L / static_cast<long double>(clipperFactor);
 
    getParamValue(pList(), "polyclip_algo", dummy, false);
    polyclipAlgo = CLIPPER1;
@@ -269,6 +268,17 @@ SubOpGen::setupOp (void)
                   DgBase::Warning);
    }
 #endif
+
+   const long long maxClipperScale = dgclip::safeMaxScaledInt(ClipperLib::hiRange);
+   if (polyclipAlgo == CLIPPER1 &&
+       static_cast<unsigned long long>(clipperFactor) >
+             static_cast<unsigned long long>(maxClipperScale)) {
+      std::ostringstream message;
+      message << "clipper_scale_factor " << clipperFactor
+              << " exceeds compiled Clipper integer limit " << maxClipperScale
+              << " for polyclip_algo CLIPPER1";
+      ::report(message.str(), DgBase::Fatal);
+   }
 
    return 0;
 

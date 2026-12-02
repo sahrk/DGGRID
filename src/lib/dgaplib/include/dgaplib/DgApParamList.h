@@ -29,8 +29,11 @@
 #include <dglib/DgString.h>
 #include <dglib/DgUtil.h>
 
+#include <cctype>
+#include <cerrno>
 #include <cfloat>
 #include <climits>
+#include <cstdlib>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -482,8 +485,57 @@ class DgULIntParam : public DgBoundedParam<unsigned long int> {
       virtual unsigned long int strToVal (const std::string& strVal) const
                       { return dgg::util::from_string<unsigned long int>(strVal); }
 
+      virtual void setValStr (const std::string& valStr)
+                {
+                   const char* s = valStr.c_str();
+                   while (*s && std::isspace(static_cast<unsigned char>(*s))) ++s;
+                   if (*s == '\0' || *s == '-') {
+                      parseValid_ = false;
+                      parseErrMsg_ = std::string("value '") + valStr +
+                         "' is not a valid non-negative integer in range " +
+                         dgg::util::to_string(min()) + " to " +
+                         dgg::util::to_string(max());
+                      setIsValid(false);
+                      setValidationErrMsg(parseErrMsg_);
+                      return;
+                   }
+                   if (*s == '+') ++s;
+                   if (!std::isdigit(static_cast<unsigned char>(*s))) {
+                      parseValid_ = false;
+                      parseErrMsg_ = std::string("value '") + valStr +
+                         "' is not a valid unsigned integer";
+                      setIsValid(false);
+                      setValidationErrMsg(parseErrMsg_);
+                      return;
+                   }
+                   errno = 0;
+                   char* endPtr = nullptr;
+                   unsigned long int parsed = std::strtoul(s, &endPtr, 10);
+                   while (endPtr && *endPtr &&
+                          std::isspace(static_cast<unsigned char>(*endPtr)))
+                      ++endPtr;
+                   if (errno == ERANGE || !endPtr || *endPtr != '\0') {
+                      parseValid_ = false;
+                      parseErrMsg_ = std::string("value '") + valStr +
+                         "' exceeds representable unsigned integer range " +
+                         dgg::util::to_string(min()) + " to " +
+                         dgg::util::to_string(max());
+                      setIsValid(false);
+                      setValidationErrMsg(parseErrMsg_);
+                      return;
+                   }
+                   parseValid_ = true;
+                   parseErrMsg_.clear();
+                   setValue(parsed);
+                }
+
       virtual bool validate (void)
                 {
+                   if (!parseValid_) {
+                      setIsValid(false);
+                      setValidationErrMsg(parseErrMsg_);
+                      return false;
+                   }
                    DgBoundedParam<unsigned long int>::validate();
                    if (!isValid()) {
                       setValidationErrMsg(std::string("value out of range ") +
@@ -491,6 +543,10 @@ class DgULIntParam : public DgBoundedParam<unsigned long int> {
                    }
                    return isValid();
                 }
+
+   private:
+      bool parseValid_ = true;
+      std::string parseErrMsg_;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
