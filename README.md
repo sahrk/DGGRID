@@ -28,6 +28,8 @@ Four directories should be included herein:
 
 User documentation for __DGGRID__ is [online](https://dggrid.readthedocs.io/latest/dggrid_manual.html).
 
+Software built on __DGGRID__, such as wrappers for R, Python and Julia, is listed in [documentation/source/related_software.md](documentation/source/related_software.md).
+
 ## Terms of Use
 
 This documentation is part of __DGGRID__.
