@@ -39,6 +39,13 @@ class DgZ7System : public DgHierNdxSystemRFS<DgZ7RF, DgZ7StringRF> {
           return new DgZ7System (dggsIn, extModeIntIn, nameIn);
       }
 
+      // Validate a Z7 DIGIT_STRING index for a grid of resolution res:
+      // a two-digit base cell number 00-11, exactly res digits 0-6, and a
+      // first nonzero digit that is not the pentagon skip digit (2 for base
+      // cells 0-5, 5 for base cells 6-11). Reports Fatal on any violation;
+      // returns the base cell number.
+      static int validateString (const std::string& value, int res);
+
    protected:
 
      DgZ7System (const DgIDGGSBase& dggsIn, bool extModeIntIn = true,

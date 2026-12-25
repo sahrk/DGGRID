@@ -86,12 +86,14 @@ const char*
 DgQuadtreeStringRF::str2add (DgHierNdxStringCoord* add, const char* str,
                              char delimiter) const
 {
-   if (!str)
+   if (!str) {
       report("QUADTREE requires a digit string", DgBase::Fatal);
-   const char* end = str;
-   while (*end && *end != delimiter) ++end;
-   const std::string value(str, end - str);
+      return nullptr;
+   }
+   dgg::util::Tokenizer tok(str, delimiter);
+   std::string value;
+   tok.nextToken(value);
    DgQuadtreeSystem::validateString(value, res());
    if (add) add->setValue(value);
-   return (*end && *(end + 1)) ? end + 1 : nullptr;
+   return tok.rest();
 }

@@ -42,7 +42,7 @@ DgInShapefile::DgInShapefile (const DgEllipsoidRF& geoRFIn,
      isEOF_ (false)
 {
    if (fileNameIn)
-      if (!open(NULL, DgBase::Silent))
+      if (!openShp(NULL, DgBase::Silent))
          report("DgInShapefile::DgInShapefile() unable to open file " +
                 fileName_, failLevel());
 
@@ -52,6 +52,16 @@ DgInShapefile::DgInShapefile (const DgEllipsoidRF& geoRFIn,
 bool
 DgInShapefile::open (const std::string* fileNameIn, DgReportLevel failLevelIn)
 {
+   return openShp(fileNameIn, failLevelIn);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool
+DgInShapefile::openShp (const std::string* fileNameIn, DgReportLevel failLevelIn)
+{
+   if (shpFile_)
+      DgInShapefile::close();
+
    if (fileNameIn)
       fileName_ = *fileNameIn;
 
@@ -64,8 +74,11 @@ DgInShapefile::open (const std::string* fileNameIn, DgReportLevel failLevelIn)
 
    shpFile_ = SHPOpen(fileName_.c_str(), "rb");
    if (shpFile_ == NULL)
+   {
       report("DgInShapefile::open() unable to open shapefile " +
              fileName_, failLevelIn);
+      return false;
+   }
 
    int shpType;
    SHPGetInfo(shpFile_, &numEntities_, &shpType, NULL, NULL);
@@ -78,7 +91,7 @@ DgInShapefile::open (const std::string* fileNameIn, DgReportLevel failLevelIn)
    {
       report("DgInShapefile::open() unsupported shapefile entity type; "
              "only SHPT_POINT and SHPT_POLYGON are supported.", failLevelIn);
-      close();
+      DgInShapefile::close();
       return false;
    }
 

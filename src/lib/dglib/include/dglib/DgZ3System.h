@@ -41,6 +41,12 @@ class DgZ3System : public DgHierNdxSystemRFS<DgZ3RF, DgZ3StringRF> {
           return new DgZ3System (dggsIn, extModeIntIn, nameIn);
       }
 
+      // Validate a Z3 DIGIT_STRING index for a grid of resolution res:
+      // a two-digit quad number 00-11, exactly res digits 0-2, and all-zero
+      // digits in the single-cell quads 00 and 11. Reports Fatal on any
+      // violation; returns the quad number.
+      static int validateString (const std::string& value, int res);
+
    protected:
 
      DgZ3System (const DgIDGGSBase& dggsIn, bool extModeIntIn = true,

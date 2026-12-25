@@ -54,8 +54,10 @@ class DgContCartRF : public DgRF<DgDVec2D, long double> {
 
       virtual const char* str2add (DgDVec2D* add, const char* str,
                                    char delimiter) const
-                  {    if (!add) add = new DgDVec2D();
-                       return add->fromString(str, delimiter); }
+                  {    DgDVec2D tmp;
+                       const char* rest = tmp.fromString(str, delimiter);
+                       if (add) *add = tmp;
+                       return rest; }
 
       virtual std::string dist2str (const long double& dist) const
                        { return dgg::util::to_string(dist, formatStr()); }
@@ -90,11 +92,11 @@ class DgContCartRF : public DgRF<DgDVec2D, long double> {
 
       DgContCartRF (DgRFNetwork& networkIn, const std::string& nameIn = "ContCart")
          : DgRF<DgDVec2D, long double> (networkIn, nameIn)
-           { setUndefLoc(makeLocation(undefAddress())); }
+           { setUndefLoc(makeLocation(DgContCartRF::undefAddress())); }
 
       DgContCartRF (const DgContCartRF& rf)
          : DgRF<DgDVec2D, long double>(rf)
-           { setUndefLoc(makeLocation(undefAddress())); }
+           { setUndefLoc(makeLocation(DgContCartRF::undefAddress())); }
 };
 
 ////////////////////////////////////////////////////////////////////////////////

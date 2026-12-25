@@ -166,29 +166,6 @@ DgGeoCoord::gcDist (const DgGeoCoord& g1, const DgGeoCoord& g2,
 } // long double DgGeoCoord::gcDist
 
 ////////////////////////////////////////////////////////////////////////////////
-DgGeoCoord
-DgGeoCoord::gcIntersect (const DgGeoCoord& g11, const DgGeoCoord& g12,
-          const DgGeoCoord& g21, const DgGeoCoord& /* g22 */)
-/*
-   Return point of intersection of the two great circle arc segments g11-g12
-   and g21-g22.
-
-   Works by calling Lian Song's routine GCintersect.
-*/
-{
-   GeoCoord sv11, sv12, sv21;
-   sv11.lon = g11.lon(); sv11.lat = g11.lat();
-   sv12.lon = g12.lon(); sv12.lat = g12.lat();
-   sv21.lon = g21.lon(); sv21.lat = g21.lat();
-   //sv22.lon = g22.lon(); sv22.lat = g22.lat();
-
-   GeoCoord ans = GCintersect(sv11, sv12, sv21, sv11, 1);
-
-   return DgGeoCoord(ans.lon, ans.lat);
-
-} // DgGeoCoord DgGeoCoord::gcIntersect
-
-////////////////////////////////////////////////////////////////////////////////
 long double
 DgGeoCoord::geoTriArea (const DgGeoCoord& g1, const DgGeoCoord& g2,
                         const DgGeoCoord& g3)
@@ -244,12 +221,10 @@ DgGeoCoord::geoPolyArea (const DgPolygon& poly, const DgGeoCoord center)
 const char*
 DgEllipsoidRF::str2add (DgGeoCoord* add, const char* str, char delimiter) const
 {
-   if (!add) add = new DgGeoCoord();
-
    DgDVec2D vec;
    const char* tmp = vec.fromString(str, delimiter);
 
-   *add = DgGeoCoord(vec.x(), vec.y(), false);
+   if (add) *add = DgGeoCoord(vec.x(), vec.y(), false);
 
    return tmp;
 
@@ -272,6 +247,9 @@ DgEllipsoidRF::str2add (DgGeoCoord* add, const char* str, char delimiter) const
 #include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
+
+using dgg::UNDEFINT;
+using dgg::UNDEFVAL;
 
 /******************************************************************************/
 void sphTriInit (SphTri* tri)
@@ -414,30 +392,6 @@ void printPlaneTri (const PlaneTri& tri)
 } /* void PlaneTri */
 
 /******************************************************************************/
-long double maxval(long double val1, long double val2)
-/*
-  return the maxmum of two variables
-*/
- {
-  long double maxx;
-  if (val1>val2) maxx=val1;
-  else maxx=val2;
-  return maxx;
- } /* long double maxval */
-
-/******************************************************************************/
-long double minval(long double val1, long double val2)
-/*
-  return the minmum of two variables
-*/
- {
-  long double minn;
-  if (val1<val2) minn=val1;
-  else minn=val2;
-  return minn;
- } /* long double minval */
-
-/******************************************************************************/
 GeoCoord sphTricenpoint(GeoCoord sp[3])
 /*
    Calculate and return the center point of a sphere triangle
@@ -494,78 +448,6 @@ long double Azimuth(const GeoCoord& pt1, const GeoCoord& pt2)
  } /* long double Azimuth */
 
 /******************************************************************************/
-GeoCoord GCintersect(const GeoCoord& sv11, const GeoCoord& sv12,
-                     const GeoCoord& sv21, const GeoCoord& sv22, int sign)
-/*
-  return the intersect point of two great circle
-  sign=1: two great circle segment with ends of sv11 and sv12,
-          sv21 and sv22 respectively
-  sign=0: two whole great circle with one pass sv11 and sv12, one pass
-          sv21 and sv22, return the intersect point on North Hemisphere
-*/
- {
-  GeoCoord pt;
-  long double a,b,maxlon,minlon;
-
-/* calculate the intersect point of two great circle */
-  const DgDVec3D nn1 = DgDVec3D::fromGeo(sv11).cross(DgDVec3D::fromGeo(sv12));
-  const DgDVec3D nn2 = DgDVec3D::fromGeo(sv21).cross(DgDVec3D::fromGeo(sv22));
-  long double ppx = 0.0L, ppy = 0.0L, ppz = 0.0L;
-  if ((nn2.z()*nn1.y()-nn1.z()*nn2.y())!= 0.0L) {
-    b=(nn1.x()*nn2.y()-nn2.x()*nn1.y())/(nn2.z()*nn1.y()-nn1.z()*nn2.y());
-    a=(nn2.x()*nn1.z()-nn1.x()*nn2.z())/(nn1.y()*nn2.z()-nn2.y()*nn1.z());
-    ppx=1/sqrtl(a*a+b*b+1);
-    ppy=a*ppx;
-    ppz=b*ppx;
-   } else if (((nn2.z()*nn1.y()-nn1.z()*nn2.y())==0.0L) &&
-         ((nn1.x()*nn2.y()-nn2.x()*nn1.y())==0.0L) && ((nn1.x()*nn2.z()-nn2.x()*nn1.z())==0.0L)) {
-    report("Error in GCintersect: the two great circle planes are parallel.\n",
-           DgBase::Fatal);
-   } else if (((nn2.z()*nn1.y()-nn1.z()*nn2.y())==0.0L) && (nn1.z()!=0.0L)) {
-    ppx=0.0L;
-    ppy=1.0L/sqrtl(1+nn1.y()*nn1.y()/nn1.z()/nn1.z());
-    ppz=-nn1.y()/nn1.z()*ppy;
-   } else if (((nn2.z()*nn1.y()-nn1.z()*nn2.y())==0.0L) && (nn2.z()!=0.0L)) {
-    ppx=0.0L;
-    ppy=1.0L/sqrtl(1.0L+nn2.y()*nn2.y()/nn2.z()/nn2.z());
-    ppz=-nn2.y()/nn2.z()*ppy;
-   } else if (((nn2.z()*nn1.y()-nn1.z()*nn2.y())==0.0L) && (nn1.y()!=0.0L)) {
-    ppx=0.0L;
-    ppz=1/sqrtl(1+nn1.z()*nn1.z()/nn1.y()/nn1.y());
-    ppy=-nn1.z()/nn1.y()*ppz;
-   } else if (((nn2.z()*nn1.y()-nn1.z()*nn2.y())==0.0L) && (nn2.y()!=0.0L)) {
-    ppx=0.0L;
-    ppz=1.0L/sqrtl(1.0L+nn2.z()*nn2.z()/nn2.y()/nn2.y());
-    ppy=-nn2.z()/nn2.y()*ppz;
-   }
-  DgDVec3D pp(ppx, ppy, ppz);
-
-  if (sign==0) {
-    if (pp.z()<0.0L) pp *= -1.0L;
-    pt=pp.toGeo();
-    return pt;
-  } else {
-   /* judge if the point is on the two great circle segment */
-
-  pt=pp.toGeo();
-  maxlon=maxval(sv11.lon,sv12.lon);
-  minlon=minval(sv11.lon,sv12.lon);
-  if ((pt.lon<=maxlon) && (pt.lon>=minlon))
-   return pt;
-  else {
-    pt=(pp * -1.0L).toGeo();
-    if ((pt.lon<=maxlon) && (pt.lat>=minlon))
-     return pt;
-    else {
-      dgcerr << "Error of GCintersect: the point is not on great circle segment.\n";
-      pt.lat=UNDEFVAL; pt.lon=UNDEFVAL;
-      return pt;
-    }
-  }
-  }
-} /* GeoCoord GCintersect */
-
-/******************************************************************************/
 long double GCptlat(long double lon, const GeoCoord& sv1, const GeoCoord& sv2)
 /*
   return latitude of the point on great circle segment with known longtitude
@@ -585,29 +467,6 @@ long double GCptlat(long double lon, const GeoCoord& sv1, const GeoCoord& sv2)
   }
   return(lat);
  } /* long double GCptlat */
-
-/******************************************************************************/
-int ptinsphtri(const GeoCoord& pt, GeoCoord sTri[3])
-/*
-  decide if a point is in a spherical triangle
-  return 1 if it is in and return 0 if not
-*/
-{
-   // pt is on the same side as each vertex of the plane through the other
-   // two vertices (and the centre): compare the signs of the triple products
-   DgDVec3D ptri[3];
-   for (int i = 0; i < 3; i++) ptri[i] = DgDVec3D::fromGeo(sTri[i]);
-   const DgDVec3D pp = DgDVec3D::fromGeo(pt);
-
-   for (int k = 0; k < 3; k++)
-   {
-      const DgDVec3D n = ptri[(k + 1) % 3].cross(ptri[(k + 2) % 3]);
-      if (pp.dot(n) * ptri[k].dot(n) < 0.0L) return 0;
-   }
-
-   return 1;
-
-}  /* ptinsphtri */
 
 /******************************************************************************/
 GeoCoord GCdaz(const GeoCoord& pt, long double distance, long double az)

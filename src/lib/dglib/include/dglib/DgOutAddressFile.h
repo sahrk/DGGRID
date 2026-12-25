@@ -42,7 +42,7 @@ class DgOutAddressFile : public DgOutLocTextFile {
                    char delimiterIn = ' ', int precision = 7,
                    DgReportLevel failLevel = DgBase::Fatal);
 
-      virtual ~DgOutAddressFile (void) { if (good()) close(); }
+      virtual ~DgOutAddressFile (void) { if (good()) DgOutAddressFile::close(); }
 
       virtual void close (void) { std::ofstream::close(); }
 

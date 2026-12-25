@@ -28,85 +28,34 @@
 
 #include <dglib/DgProjISEA.h>
 
-////////////////////////////////////////////////////////////////////////////////
-DgProjISEAInv::DgProjISEAInv (const DgRF<DgProjTriCoord, long double>& from,
-                       const DgRF<DgGeoCoord, long double>& to)
-         : DgConverter<DgProjTriCoord, long double, DgGeoCoord, long double>(from, to),
-           pProjTriRF_ (0)
-{
-   pProjTriRF_ = dynamic_cast<const DgProjTriRF*>(&fromFrame());
-
-   if (!pProjTriRF_)
-   {
-      report("DgProjISEAInv::DgProjISEAInv(): "
-        " fromFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-} // DgProjISEAInv::DgProjISEAInv
+using dgg::PRECISION;
 
 ////////////////////////////////////////////////////////////////////////////////
 DgGeoCoord
-DgProjISEAInv::convertTypedAddress (const DgProjTriCoord& addIn) const
+DgProjISEAKernel::inverse (const DgProjTriCoord& addIn) const
 {
-//cout << "***DgProjISEAInv: DgProjTriCoord: " << addIn << std::endl;
    IcosaGridPt gridpt;
    gridpt.pt.x = addIn.coord().x();
    gridpt.pt.y = addIn.coord().y();
    gridpt.triangle = addIn.triNum();
 
-//cout << "    gridpt.triangle .x .y: " << gridpt.triangle << ", " <<
-//      gridpt.pt.x << ", " << gridpt.pt.y << std::endl;
+   GeoCoord ll = snyderInv(gridpt, projTriRF_->sphIcosa().sphIcosa());
+   return DgGeoCoord(ll.lon, ll.lat);
 
-   GeoCoord ll = snyderInv(gridpt, projTriRF().sphIcosa().sphIcosa());
-
-//cout << " ll.lon, ll.lat: " << ll.lon << ", " <<
-//ll.lat << std::endl;
-   DgGeoCoord geoPt(ll.lon, ll.lat);
-   geoPt.normalize();
-
-//cout << "    geoPt: " << geoPt << std::endl;
-   return geoPt;
-
-} // DgGeoCoord DgProjISEAInv::convertTypedAddress
-
-////////////////////////////////////////////////////////////////////////////////
-DgProjISEAFwd::DgProjISEAFwd (const DgRF<DgGeoCoord, long double>& from,
-                    const DgRF<DgProjTriCoord, long double>& to)
-         : DgConverter<DgGeoCoord, long double, DgProjTriCoord, long double>(from, to)
-{
-   pProjTriRF_= dynamic_cast<const DgProjTriRF*>(&toFrame());
-
-   if (!pProjTriRF_)
-   {
-      report("DgProjISEAFwd::DgProjISEAFwd(): "
-        " toFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-} // DgProjISEAFwd::DgProjISEAFwd
+} // DgGeoCoord DgProjISEAKernel::inverse
 
 ////////////////////////////////////////////////////////////////////////////////
 DgProjTriCoord
-DgProjISEAFwd::convertTypedAddress (const DgGeoCoord& addIn) const
+DgProjISEAKernel::forward (const DgGeoCoord& addIn) const
 {
-
-//cout << "***DgProjISEAFwd: geoPt: " << addIn << std::endl;
    GeoCoord ll;
-
    ll.lon = addIn.lon();
    ll.lat = addIn.lat();
 
-//cout << "   ll.lon, ll.lat: " << ll.lon << ", " << ll.lat << std::endl;
-
-   IcosaGridPt gridpt = snyderFwd(ll, projTriRF().sphIcosa());
-//cout << "    gridpt.triangle .x .y: " << gridpt.triangle << ", " <<
-//gridpt.pt.x << ", " << gridpt.pt.y << std::endl;
-
-//cout << "DgProjTriCoord: " << DgProjTriCoord(gridpt.triangle,
-//                               DgDVec2D(gridpt.pt.x, gridpt.pt.y)) << std::endl;
-
+   IcosaGridPt gridpt = snyderFwd(ll, projTriRF_->sphIcosa());
    return DgProjTriCoord(gridpt.triangle, DgDVec2D(gridpt.pt.x, gridpt.pt.y));
 
-} // DgProjTriCoord DgProjISEAFwd::convertTypedAddress
+} // DgProjTriCoord DgProjISEAKernel::forward
 
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
@@ -132,13 +81,14 @@ static const long double originYOff = M_ISEA_ORIGIN_Y_OFF;
 static const long double icosaEdge = 2.0L * originXOff;
 
 ////////////////////////////////////////////////////////////////////////////////
-Vec2D sllxy (const GeoCoord& geoVect, SphIcosa& sphico, int nTri)
+bool sllxyOnFace (const GeoCoord& geoVect, SphIcosa& sphico, int nTri,
+                  Vec2D& Planevect)
 /*
-   ISEA projection: from sphere to plane
+   ISEA projection: from sphere to plane, onto face nTri; returns false
+   (Planevect unchanged) if the point lies outside that face
 */
 {
    long double ph, fh, azh, azh1, dazh, h, dz, z, azh0, ag, cosAzh, sinAzh;
-   Vec2D  Planevect;
    const PreCompGeo& cent = sphico.triCen[nTri];
 
    long double cosLat = cosl(geoVect.lat);
@@ -146,22 +96,19 @@ Vec2D sllxy (const GeoCoord& geoVect, SphIcosa& sphico, int nTri)
 
    dazh = sphico.dazh[nTri];
 
-   long double tmp = cent.sinLat * sinLat + cent.cosLat * cosLat *
-       cosl(geoVect.lon - cent.pt.lon);
-   if (tmp > M_ONE) tmp = M_ONE;
-   if (tmp < -M_ONE) tmp = -M_ONE;
-   z = acosl(tmp);
+   // angular distance from the face center: atan2 of |c x v| and c . v is
+   // well conditioned everywhere, unlike acos near the face center
+   const long double dLon = geoVect.lon - cent.pt.lon;
+   const long double cosDLon = cosl(dLon);
+   const long double sinDLon = sinl(dLon);
+   const long double cosZ = cent.sinLat * sinLat + cent.cosLat * cosLat * cosDLon;
+   const long double cx = -cent.sinLat * cosLat * sinDLon;
+   const long double cy = cent.sinLat * cosLat * cosDLon - cent.cosLat * sinLat;
+   const long double cz = cent.cosLat * cosLat * sinDLon;
+   z = atan2l(sqrtl(cx * cx + cy * cy + cz * cz), cosZ);
 
    if (z > DH + 0.00000005L)
-   {
-      dgcout << "nTri: " << nTri << "  z: " << z
-             << "  DH+: " << DH + 0.00000005L << "  diff: "
-             << ((DH + 0.00000005L) - z) << std::endl;
-      dgcout << "1: The point: ";
-      printGeoCoord(geoVect);
-      dgcout << " is located on another polygon." << std::endl;
-      report("Unable to continue.", DgBase::Fatal);
-   }
+      return false;
 
    azh = atan2l(cosLat * sinl(geoVect.lon - cent.pt.lon),
          cent.cosLat * sinLat - cent.sinLat * cosLat * cosl(geoVect.lon -
@@ -179,12 +126,8 @@ Vec2D sllxy (const GeoCoord& geoVect, SphIcosa& sphico, int nTri)
 
    dz = atan2l(tanDH, cosAzh + cot30 * sinAzh);
 
-   if (z > dz + 0.00000005L) {
-      dgcout << "1: The point: ";
-      printGeoCoord(geoVect);
-      dgcout << " is located on another polygon." << std::endl;
-      report("Unable to continue.", DgBase::Fatal);
-   }
+   if (z > dz + 0.00000005L)
+      return false;
 
    h = acosl(sinAzh * sinGH * cosDH - cosAzh * cosGH);
    ag = azh + GH + h - 180.0L * M_PI_180;
@@ -198,7 +141,26 @@ Vec2D sllxy (const GeoCoord& geoVect, SphIcosa& sphico, int nTri)
    Planevect.x = (ph * sinl(azh1) + originXOff) / icosaEdge;
    Planevect.y = (ph * cosl(azh1) + originYOff) / icosaEdge;
 
-   return (Planevect);
+   return true;
+
+} /* bool sllxyOnFace */
+
+////////////////////////////////////////////////////////////////////////////////
+Vec2D sllxy (const GeoCoord& geoVect, SphIcosa& sphico, int nTri)
+/*
+   ISEA projection: from sphere to plane; Fatal if the point is not on face
+   nTri
+*/
+{
+   Vec2D Planevect;
+   if (!sllxyOnFace(geoVect, sphico, nTri, Planevect)) {
+      dgcout << "nTri: " << nTri << "  The point: ";
+      printGeoCoord(geoVect);
+      dgcout << " is located on another polygon." << std::endl;
+      report("Unable to continue.", DgBase::Fatal);
+   }
+
+   return Planevect;
 
 } /* Vec2D sllxy */
 
@@ -212,19 +174,6 @@ IcosaGridPt snyderFwd (const GeoCoord& ll, DgSphIcosa& sphicosa)
    IcosaGridPt gridpt;
 
    gridpt.triangle = sphicosa.whichIcosaTri(ll);
-
-   if (gridpt.triangle < 0)
-   {
-      dgcout << "ERROR: point in no triangle:";
-      printGeoCoord(ll);
-      dgcout << std::endl;
-
-      gridpt.pt.x = M_ZERO;
-      gridpt.pt.y = M_ZERO;
-
-      return gridpt;
-   }
-
    gridpt.pt = sllxy(ll, sphicosa.sphIcosa(), gridpt.triangle);
 
    return gridpt;
@@ -241,7 +190,6 @@ GeoCoord snyderInv (const IcosaGridPt& icosaPt, SphIcosa& sphicosa)
 */
 {
   long double ddazh,ph,fh,azh,azh1,dazh,h,fazh,flazh,dz,z;
-  long double sinlat,sinlon;
   long double azh0;
   GeoCoord Geovect;
   const PreCompGeo& cent = sphicosa.triCen[icosaPt.triangle];
@@ -277,8 +225,15 @@ GeoCoord snyderInv (const IcosaGridPt& icosaPt, SphIcosa& sphicosa)
        //cout << "agh: " << agh << std::endl;
 
        dazh=1.0L;
+       const int maxIter = 50;
+       int nIter = 0;
        while (fabsl(dazh) > PRECISION)
         {
+         if (++nIter > maxIter)
+            report("snyderInv(): azimuth iteration did not converge for point (" +
+                   dgg::util::to_string(pt.x) + ", " + dgg::util::to_string(pt.y) +
+                   ") on triangle " + dgg::util::to_string(icosaPt.triangle),
+                   DgBase::Fatal);
          h=acosl(sinl(azh)*sinGH*cosDH-cosl(azh)*cosGH);
          fazh=agh-azh-GH-h+M_PI_L;
          flazh=((cosl(azh)*sinGH*cosDH+sinl(azh)*cosGH)/sinl(h))-1.0L;
@@ -294,7 +249,17 @@ GeoCoord snyderInv (const IcosaGridPt& icosaPt, SphIcosa& sphicosa)
 
     dz=atan2l(tanDH,cosl(azh)+cot30*sinl(azh));
     fh=tanDH/(2.0L*(cosl(azh1)+cot30*sinl(azh1))*sinl(dz/2.0L));
-    z=2.0L*asinl(ph/(2.0L*R1*fh));
+    // ph/(2 R1 fh) exceeds 1 only by rounding for points on the face; a
+    // larger excess means the point is outside the face
+    long double sinHalfZ = ph/(2.0L*R1*fh);
+    if (sinHalfZ > M_ONE) {
+       if (sinHalfZ > M_ONE + 1.0e-12L)
+          report("snyderInv(): point (" + dgg::util::to_string(pt.x) + ", " +
+                 dgg::util::to_string(pt.y) + ") is outside triangle " +
+                 dgg::util::to_string(icosaPt.triangle), DgBase::Fatal);
+       sinHalfZ = M_ONE;
+    }
+    z=2.0L*asinl(sinHalfZ);
     if ((azh0>=120.0L*M_PI_180) && (azh0<240.0L*M_PI_180)) azh=azh+120.0L*M_PI_180;
     if (azh0>=240.0L*M_PI_180) azh=azh+240.0L*M_PI_180;
 
@@ -305,35 +270,11 @@ GeoCoord snyderInv (const IcosaGridPt& icosaPt, SphIcosa& sphicosa)
     while (azh <= -M_PI_L) azh += M_2PI;
     while (azh > M_PI_L) azh -= M_2PI;
 
-    sinlat=cent.sinLat * cosl(z) + cent.cosLat * sinl(z) * cosl(azh);
-    if (sinlat > M_ONE) sinlat = M_ONE;
-    if (sinlat < -M_ONE) sinlat = -M_ONE;
-    Geovect.lat = asinl(sinlat);
-
-    // asin is ill-conditioned at +-1: sinlat within a few units in the last
-    // place of +-1 (here 0.5 ulp gives 3e-10 radians) puts the point closer
-    // to the pole than this formula resolves, and the longitude computed
-    // below would be a ratio of rounding errors. Snap it to the pole.
-    if (fabsl(fabsl(Geovect.lat) - M_PI_2_L) < M_EPSILON ||
-        M_ONE - fabsl(sinlat) <= 4.0L * LDBL_EPSILON)
-    {
-       Geovect.lat = (Geovect.lat > M_ZERO) ? M_PI_2_L : -M_PI_2_L;
-       Geovect.lon = M_ZERO;
-    }
-    else
-    {
-      sinlon = sinl(azh)*sinl(z)/cosl(Geovect.lat);
-      long double coslon = (cosl(z) - cent.sinLat * sinl(Geovect.lat)) /
-              cent.cosLat/cosl(Geovect.lat);
-      if (sinlon > M_ONE) sinlon = M_ONE;
-      if (sinlon < -M_ONE) sinlon = -M_ONE;
-      if (coslon > M_ONE) coslon = M_ONE;
-      if (coslon < -M_ONE) coslon =-M_ONE;
-      Geovect.lon = cent.pt.lon+asinl(sinlon);
-      Geovect.lon = cent.pt.lon+atan2l(sinlon, coslon);
-      if (Geovect.lon <= -M_PI_L) Geovect.lon += M_2PI;
-      if (Geovect.lon >= M_PI_L) Geovect.lon -= M_2PI;
-    }
+    // rotate from the face center by (z, azh) in 3D; unlike asin of the
+    // sine of the latitude this stays well conditioned at the poles
+    Geovect = GCdaz(cent.pt, z, azh);
+    if (Geovect.lon <= -M_PI_L) Geovect.lon += M_2PI;
+    if (Geovect.lon >= M_PI_L) Geovect.lon -= M_2PI;
   }
   return Geovect;
 

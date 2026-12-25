@@ -53,7 +53,7 @@ DgIDGG::DgIDGG (const DgIDGGSBase* dggs, unsigned int aperture, int res, const s
 {
    // hex grid init takes place in DgHexIDGG constructor
    if (gridTopoIn != Hexagon)
-      initialize();
+      DgIDGG::initialize();
 
 } // DgIDGG::DgIDGG
 
@@ -67,7 +67,7 @@ DgIDGG::DgIDGG (const DgIDGG& rfIn)
 {
    // hex grid init takes place in DgHexIDGG constructor
    if (gridTopo() != Hexagon)
-      initialize();
+      DgIDGG::initialize();
 
 } // DgIDGG::DgIDGG
 
@@ -104,6 +104,7 @@ DgIDGG::initialize (void)
    // setup some parameters
 
    isClassI_ = true; // default
+   isClassIII_ = false;
    radix_ = (int) sqrtl((long double) aperture());
    allocRes_ = res();
 

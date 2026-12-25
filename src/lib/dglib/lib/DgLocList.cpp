@@ -170,12 +170,12 @@ DgLocList::fromString (const char* str, char delimiter)
    setIsOwner(true);
 
    const char* tmp = str;
-   while (*tmp)
+   while (tmp && *tmp)
    {
       DgLocation* tloc = new DgLocation(rf());
       tmp = tloc->fromString(tmp, delimiter);
       push_back(tloc);
-      if (*tmp == delimiter) tmp++;
+      if (tmp && *tmp == delimiter) tmp++;
    }
 
    return tmp;

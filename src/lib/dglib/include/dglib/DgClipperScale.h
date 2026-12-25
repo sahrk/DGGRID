@@ -85,7 +85,7 @@ inline ScaleStatus checkedScaleToInt(long double coord,
    if (!std::isfinite(rounded)) return ScaleStatus::Overflow;
 
    const long double safeBound = static_cast<long double>(maxInt);
-   if (std::fabsl(rounded) > safeBound) return ScaleStatus::Overflow;
+   if (fabsl(rounded) > safeBound) return ScaleStatus::Overflow;
 
    out = static_cast<long long>(rounded);
    return ScaleStatus::OK;

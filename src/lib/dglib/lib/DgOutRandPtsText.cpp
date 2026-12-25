@@ -42,7 +42,7 @@ DgOutRandPtsText::DgOutRandPtsText (const DgRFBase& rfIn,
       DgOutputStream::report("DgOutRandPtsText::DgOutRandPtsText(): RF " + rfIn.name() +
              " must override the vecAddress() method", DgBase::Fatal);
 
-   setFormatStr();
+   DgOutRandPtsText::setFormatStr();
 
 } // DgOutRandPtsText::DgOutRandPtsText
 

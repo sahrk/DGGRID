@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include <dglib/DgZ7StringRF.h>
+#include <dglib/DgZ7System.h>
 #include <dglib/DgIVec3D.h>
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -166,7 +167,7 @@ DgZ7StringRF::quantify (const DgQ2DICoord& addIn) const
             d = DgIVec3D::rotate60ccw(d);
         }
 
-        addstr = addstr + to_string((int) d);
+        addstr = addstr + dgg::util::to_string((int) d);
     }
 
     free(digits);
@@ -184,24 +185,13 @@ DgZ7StringRF::invQuantify (const DgHierNdxStringCoord& addIn) const
 {
    std::string addstr = addIn.valString();
 
-   // first get the base cell number
-   std::string bstr = addstr.substr(0, 2);
-   if (bstr[0] == '0') // leading 0
-      bstr = bstr.substr(1, 1);
-   int bcNum = std::stoi(bstr);
-    if (bcNum < 0 || bcNum > 11) {
-        report("DgZ7StringRF::invQuantify(): "
-           "index has invalid base cell number", DgBase::Fatal);
-     }
+   // validate the index and get the base cell number
+   int bcNum = DgZ7System::validateString(addstr, this->res());
 
    // the rest is the Z7 digit string
    int index = 2; // skip the two base cell digits
     std::string z7str = addstr.substr(index);
     int res = (int) z7str.length();
-    if (res != this->res()) {
-        report("DgZ7StringRF::invQuantify(): "
-           "index does not match DGG resolution", DgBase::Fatal);
-     }
 
     // res 0 is just the quad number
     if (res == 0)
@@ -344,9 +334,9 @@ DgZ7StringRF::invQuantify (const DgHierNdxStringCoord& addIn) const
             }
         } else if (negI) {
             // need to rotate digit 3 into the missing digit 2 area
-            DgIVec3D ijk(ij);
-            ijk.ijkRotate60cw();
-            ij = DgIVec2D(ijk);
+            DgIVec3D rotIjk(ij);
+            rotIjk.ijkRotate60cw();
+            ij = DgIVec2D(rotIjk);
         }
     } else { // 6 - 10
         if (negI) {

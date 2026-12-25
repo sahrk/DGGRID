@@ -261,7 +261,7 @@ DgDVec2D convertClippedVertexToQ2DD(
    // 2. Local distance bound in gnomonic metres combining encoding (1/G),
    // Clipper's double-precision intersection ULP, and gnomonic conditioning.
    const long double maxCoordM =
-         std::max(std::fabsl(gPt.x()), std::fabsl(gPt.y()));
+         std::max(fabsl(gPt.x()), fabsl(gPt.y()));
    const long double doubleUlpScaled =
          std::max(1.0L, maxCoordM * gnomScale * static_cast<long double>(DBL_EPSILON));
    const long double snapTolM =
@@ -322,9 +322,9 @@ DgDVec2D convertClippedVertexToQ2DD(
             return quad.corners[c].q2dd;
       }
       int closestSeamE = candEdges[0];
-      long double minAbsDot = std::fabsl(s.dot(quad.edges[closestSeamE].inwardNormal));
+      long double minAbsDot = fabsl(s.dot(quad.edges[closestSeamE].inwardNormal));
       for (int e : candEdges) {
-         const long double ad = std::fabsl(s.dot(quad.edges[e].inwardNormal));
+         const long double ad = fabsl(s.dot(quad.edges[e].inwardNormal));
          if (ad < minAbsDot) {
             minAbsDot = ad;
             closestSeamE = e;
@@ -522,7 +522,7 @@ std::shared_ptr<OGRGeometry> buildNormalizedGnomonicHole(
                dgclip::kTargetGnomonicScale, nullptr,
                "non-finite gnomonic hole vertex"));
       }
-      maxAbs = std::max(maxAbs, std::max(std::fabsl(p.x()), std::fabsl(p.y())));
+      maxAbs = std::max(maxAbs, std::max(fabsl(p.x()), fabsl(p.y())));
       gnomPts.push_back(p);
    }
 
@@ -647,9 +647,9 @@ SubOpGen::evalCell (const DgIDGGBase& dgg, const DgContCartRF& cc1,
          std::map<DgIVec2D, std::set<DgDBFfield> >::iterator itFields =
                            clipRegion.ptFields().find(add2D);
          const std::set<DgDBFfield>& fields = itFields->second;
-         for (std::set<DgDBFfield>::iterator it = fields.begin();
-                it != fields.end(); it++)
-            op.outOp.curFields.insert(*it);
+         for (std::set<DgDBFfield>::iterator itF = fields.begin();
+                itF != fields.end(); itF++)
+            op.outOp.curFields.insert(*itF);
 
          clipRegion.ptFields().erase(itFields);
       } else // only need one intersection
@@ -918,9 +918,9 @@ SubOpGen::evalCell (const DgIDGGBase& dgg, const DgContCartRF& cc1,
               if (op.outOp.buildShapeFileAttributes) {
                  // add the fields for this polygon
                  const std::set<DgDBFfield>& fields = clipRegion.polyFields()[i];
-                 for (std::set<DgDBFfield>::iterator it = fields.begin();
-                          it != fields.end(); it++)
-                   op.outOp.curFields.insert(*it);
+                 for (std::set<DgDBFfield>::iterator itF = fields.begin();
+                          itF != fields.end(); itF++)
+                   op.outOp.curFields.insert(*itF);
               } else { // only need one intersection
                  goto EVALCELL_FINISH;
               }
@@ -968,9 +968,9 @@ SubOpGen::evalCell (DgEvalData* data, DgIVec2D& add2D)
             std::map<DgIVec2D, std::set<DgDBFfield> >::iterator itFields =
                               data->overageFields.find(add2D);
             const std::set<DgDBFfield>& fields = itFields->second;
-            for (std::set<DgDBFfield>::iterator it = fields.begin();
-                   it != fields.end(); it++)
-               op.outOp.curFields.insert(*it);
+            for (std::set<DgDBFfield>::iterator itF = fields.begin();
+                   itF != fields.end(); itF++)
+               op.outOp.curFields.insert(*itF);
 
             data->overageFields.erase(itFields);
          }
@@ -1021,9 +1021,6 @@ SubOpGen::executeOp (void)
 
    ////// do applicable clipping mode /////
 
-   const int maxLine = 1000;
-   char buff[maxLine];
-
    // convert any incoming addresses to seqnums
    // use a set to ensure each cell is printed only once
    // KEVIN currently only works for addresses in files, so not for coarse cells
@@ -1042,29 +1039,28 @@ SubOpGen::executeOp (void)
          for (const auto &regionfile: regionFiles) {
             DgInputStream fin(regionfile.c_str(), "", DgBase::Fatal);
 
-            while (1) {
+            std::string line;
+            while (std::getline(fin, line)) {
+               if (!line.empty() && line.back() == '\r') line.pop_back();
+               if (line.empty()) continue;
                op.outOp.nCellsTested++;
-
-               // get the next line
-               fin.getline(buff, maxLine);
-               if (fin.eof()) break;
 
                uint64_t sNum = 0;
                if (op.inOp.inAddType == SeqNum) {
-                  if (sscanf(buff, "%" SCNu64, &sNum) != 1)
-                     ::report("genGrid(): invalid SEQNUM " + std::string(buff), DgBase::Fatal);
-                  } else { // must be some index
-                     // parse the address
-                     DgLocation* tmpLoc = NULL;
-                     tmpLoc = new DgLocation(*op.inOp.pInRF);
-                     tmpLoc->fromString(buff, op.inOp.inputDelimiter);
-                     dgg.convert(tmpLoc);
+                  if (sscanf(line.c_str(), "%" SCNu64, &sNum) != 1)
+                     ::report("genGrid(): invalid SEQNUM " + line, DgBase::Fatal);
+               } else { // must be some index
+                  // parse the address
+                  DgLocation* tmpLoc = NULL;
+                  tmpLoc = new DgLocation(*op.inOp.pInRF);
+                  tmpLoc->fromString(line.c_str(), op.inOp.inputDelimiter);
+                  dgg.convert(tmpLoc);
 
-                     sNum = static_cast<const DgIDGGBase&>(dgg).bndRF().seqNum(*tmpLoc);
-                     delete tmpLoc;
-                  }
+                  sNum = static_cast<const DgIDGGBase&>(dgg).bndRF().seqNum(*tmpLoc);
+                  delete tmpLoc;
+               }
 
-                  seqnums.insert(sNum);
+               seqnums.insert(sNum);
             }
 
             fin.close();
@@ -1091,48 +1087,6 @@ SubOpGen::executeOp (void)
 
          delete loc;
       }
-/*
-   } else if (pointClip) {
-      op.outOp.nCellsAccepted = 0;
-
-      std::set<DgQ2DICoord> cells; // To ensure each cell is printed only output once
-
-      // read-in and bin the points
-      for (unsigned long fc = 0; fc < regionFiles.size(); fc++) {
-         DgInLocFile* pRegionFile = new DgInAIGenFile(op.dggOp.inputGeoRF(), &regionFiles[fc]);
-         DgInLocFile& regionFile = *pRegionFile;
-
-         DgLocList points;
-         regionFile >> points;
-         regionFile.close();
-         delete pRegionFile;
-
-         if (op.mainOp.megaVerbose) dgcout << "input: " << points << std::endl;
-
-         dgg.convert(&points);
-
-         if (op.mainOp.megaVerbose) dgcout << " -> " << points << std::endl;
-
-         list<DgLocBase*>::const_iterator it;
-         for (it = points.begin(); it != points.end(); it++) {
-           DgQ2DICoord q2di = *(dgg.getAddress(*(static_cast<const DgLocation*>(*it))));
-           cells.insert(q2di);
-         }
-      }
-
-      // generate the cells
-      for(std::set<DgQ2DICoord>::iterator i=cells.begin(); i!=cells.end(); i++){
-        DgLocation* loc = dgg.makeLocation(*i);
-
-        op.outOp.nCellsTested++;
-        op.outOp.nCellsAccepted++;
-        outputStatus();
-
-        op.outOp.outputCellAdd2D(*loc);
-
-        delete loc;
-      }
-*/
    } else if (wholeEarth) {
       op.outOp.nCellsAccepted = 0;
       op.outOp.nCellsTested = 0;
@@ -1287,12 +1241,12 @@ SubOpGen::executeOp (void)
                      }
                      else
                      {
-                        std::set<DgIVec2D>::iterator it = overageSet[q].begin();
-                        if (*it < tCoord)
+                        std::set<DgIVec2D>::iterator itFirst = overageSet[q].begin();
+                        if (*itFirst < tCoord)
                         {
                            accepted = true;
-                           coord = *it;
-                           overageSet[q].erase(it);
+                           coord = *itFirst;
+                           overageSet[q].erase(itFirst);
                            if (op.mainOp.megaVerbose) dgcout << "processing OVERAGE " << coord << std::endl;
                         }
                         else
@@ -1375,10 +1329,15 @@ SubOpGen::executeOp (void)
 
    dgcout << "\n** grid generation complete **" << std::endl;
    outputStatus(true);
-   if (!wholeEarth && !addressGen)
-      dgcout << "acceptance rate is " <<
-          100.0 * (long double) op.outOp.nCellsAccepted / (long double) op.outOp.nCellsTested <<
-          "%" << std::endl;
+   if (!wholeEarth && !addressGen) {
+      if (op.outOp.nCellsTested > 0)
+         dgcout << "acceptance rate is " <<
+             100.0 * (long double) op.outOp.nCellsAccepted /
+                     (long double) op.outOp.nCellsTested << "%" << std::endl;
+      else
+         dgcout << "no cells were tested; the clip region may be empty "
+                   "or not intersect the grid" << std::endl;
+   }
 
    dgcout << std::endl;
 
@@ -1426,7 +1385,7 @@ SubOpGen::intersectPolyWithQuad (const std::vector<DgDVec3D>& preclippedSph,
                &bp, "gnomonic_metres", dgclip::kTargetGnomonicScale, nullptr,
                "non-finite quad boundary coordinate"));
       }
-      maxAbsCoord = std::max(maxAbsCoord, std::max(std::fabsl(bp.x()), std::fabsl(bp.y())));
+      maxAbsCoord = std::max(maxAbsCoord, std::max(fabsl(bp.x()), fabsl(bp.y())));
    }
    for (const DgDVec2D& p0 : subjGnom) {
       if (!std::isfinite(p0.x()) || !std::isfinite(p0.y())) {
@@ -1435,7 +1394,7 @@ SubOpGen::intersectPolyWithQuad (const std::vector<DgDVec3D>& preclippedSph,
                &p0, "gnomonic_metres", dgclip::kTargetGnomonicScale, nullptr,
                "non-finite gnomonic subject coordinate"));
       }
-      maxAbsCoord = std::max(maxAbsCoord, std::max(std::fabsl(p0.x()), std::fabsl(p0.y())));
+      maxAbsCoord = std::max(maxAbsCoord, std::max(fabsl(p0.x()), fabsl(p0.y())));
    }
 
    const long double gnomScale =
@@ -2001,15 +1960,13 @@ SubOpGen::createClipRegions (const DgIDGGBase& dgg,
       };
 
       if (addressFiles) {
-         const int maxAddressLine = 1000;
-         char addressBuffer[maxAddressLine];
          for (const auto& regionFile: regionFiles) {
             DgInputStream input(regionFile.c_str(), "", DgBase::Fatal);
-            while (true) {
-               input.getline(addressBuffer, maxAddressLine);
-               if (input.eof()) break;
-               if (addressBuffer[0] != '\0')
-                  addClipCell(addressBuffer);
+            std::string line;
+            while (std::getline(input, line)) {
+               if (!line.empty() && line.back() == '\r') line.pop_back();
+               if (!line.empty())
+                  addClipCell(line.c_str());
             }
             input.close();
          }

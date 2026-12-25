@@ -43,14 +43,14 @@ DgOutGeoJSONFile::DgOutGeoJSONFile(const DgGeoDegRF& rf,
       DgOutputStream::report("DgOutGeoJSONFile::DgOutGeoJSONFile(): RF " + rf.name() +
              " must override the vecAddress() method", DgBase::Fatal);
 
-   setFormatStr();
+   DgOutGeoJSONFile::setFormatStr();
    preamble();
 }
 
 DgOutGeoJSONFile::~DgOutGeoJSONFile()
 {
    postamble();
-   close();
+   DgOutGeoJSONFile::close();
 }
 
 void DgOutGeoJSONFile::preamble()

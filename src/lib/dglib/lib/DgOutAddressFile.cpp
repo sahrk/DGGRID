@@ -34,7 +34,7 @@ DgOutAddressFile::DgOutAddressFile (const DgRFBase& rfIn,
    : DgOutLocTextFile (fileNameIn, rfIn, false, "", precision, failLevel),
      delimiter_ (delimiterIn)
 {
-   setFormatStr();
+   DgOutAddressFile::setFormatStr();
 
 } // DgOutAddressFile::DgOutAddressFile
 

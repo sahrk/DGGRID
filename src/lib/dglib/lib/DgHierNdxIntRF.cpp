@@ -53,26 +53,17 @@ const char*
 DgHierNdxIntRF::str2add (DgHierNdxIntCoord* c, const char* str,
                     char delimiter) const
 {
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
+   dgg::util::Tokenizer tok(str, delimiter);
 
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
-   char* tok = strtok(tmpStr, delimStr);
-
-   // convert to a unit64_t
    uint64_t val = 0;
-   if (!tok || !sscanf(tok, "%" PRIx64, &val))
+   if (!tok.nextHex64(val)) {
       report("DgHierNdxIntRF::str2add(): invalid index", DgBase::Fatal);
+      return nullptr;
+   }
 
-   if (!c) c = new DgHierNdxIntCoord();
-   c->setValue(val);
+   if (c) c->setValue(val);
 
-   unsigned long offset = strlen(tok) + 1;
-   delete[] tmpStr;
-   if (offset >= strlen(str)) return 0;
-   else return &str[offset];
+   return tok.rest();
 
 } // const char* DgHierNdxIntRF::str2add
 

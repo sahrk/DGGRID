@@ -47,7 +47,7 @@ DgOutKMLfile::DgOutKMLfile(const DgGeoDegRF& rf, const std::string& filename,
    setName(nameIn);
    setDescription(descIn);
 
-   setFormatStr();
+   DgOutKMLfile::setFormatStr();
 
    preamble();
 }
@@ -104,7 +104,7 @@ DgOutKMLfile::setDescription (const std::string& descIn)
 DgOutKMLfile::~DgOutKMLfile()
 {
    postamble();
-   close();
+   DgOutKMLfile::close();
 }
 
 void DgOutKMLfile::preamble()

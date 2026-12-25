@@ -23,15 +23,15 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cfloat>
-#include <string.h>
 
 #include <dglib/DgBase.h>
 #include <dglib/DgDVec2D.h>
 #include <dglib/DgDVec3D.h>
+#include <dglib/DgUtil.h>
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const DgDVec2D& DgDVec2D::undefDgDVec2D = DgDVec2D(DBL_MAX, DBL_MAX);
+const DgDVec2D DgDVec2D::undefDgDVec2D(DBL_MAX, DBL_MAX);
 
 ////////////////////////////////////////////////////////////////////////////////
 DgDVec2D::DgDVec2D (const DgDVec3D& pt) : x_ (pt.x()), y_ (pt.y()) {}
@@ -51,43 +51,28 @@ DgDVec2D::operator= (const DgDVec3D& pt)
 const char*
 DgDVec2D::fromString (const char* str, char delimiter)
 {
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
+   dgg::util::Tokenizer tok(str, delimiter);
 
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
-
-   char* tok;
-
-   // get the x
-
-   tok = strtok(tmpStr, delimStr);
-   long double xIn = 0.0;
-   if (!tok || sscanf(tok, "%LF", &xIn) != 1)
+   long double xIn = 0.0L;
+   if (!tok.nextLongDouble(xIn))
    {
-       ::report("DgDVec2D::fromString() invalid value in string " + ((tok) ? std::string(tok) : std::string("\"\"")),
-               DgBase::Fatal);
+      ::report("DgDVec2D::fromString() invalid value in string " +
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
-   // get the y
-   tok = strtok(NULL, delimStr);
-   long double yIn = 0.0;
-   if (!tok || sscanf(tok, "%LF", &yIn) != 1)
+   long double yIn = 0.0L;
+   if (!tok.nextLongDouble(yIn))
    {
-      ::report("DgDVec2D::fromString() invalid value in string " + ((tok) ? std::string(tok) : std::string("\"\"")),
-               DgBase::Fatal);
+      ::report("DgDVec2D::fromString() invalid value in string " +
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
    setX(xIn);
    setY(yIn);
 
-   unsigned long offset = (tok - tmpStr) + strlen(tok) + 1;
-   delete [] tmpStr;
-   if (offset >= strlen(str))
-    return 0;
-   else
-    return &str[offset];
+   return tok.rest();
 } // const char* DgDVec2D::fromString
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -34,23 +34,16 @@ const char*
 DgHierNdxStringRF::str2add (DgHierNdxStringCoord* add, const char* str,
                                    char delimiter) const
 {
-    if (!add) return str;
+   dgg::util::Tokenizer tok(str, delimiter);
+   std::string val;
+   if (!tok.nextToken(val)) {
+      report("DgHierNdxStringRF::str2add(): invalid index", DgBase::Fatal);
+      return nullptr;
+   }
 
-    char delimStr[2];
-    delimStr[0] = delimiter;
-    delimStr[1] = '\0';
+   if (add) add->setValue(val);
 
-    char* tmpStr = new char[strlen(str) + 1];
-    strcpy(tmpStr, str);
-    char* tok = strtok(tmpStr, delimStr);
-
-    add->setValue(tok);
-
-    unsigned long offset = strlen(tok) + 1;
-    delete[] tmpStr;
-
-    if (offset >= strlen(str)) return 0;
-    else return &str[offset];
+   return tok.rest();
 
 } // const char* DgHierNdxStringRF::str2add
 ////////////////////////////////////////////////////////////////////////////////

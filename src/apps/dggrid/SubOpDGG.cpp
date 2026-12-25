@@ -126,7 +126,7 @@ SubOpDGG::SubOpDGG (OpBasic& op, bool _activate)
 // choose a reference frame based on address type
 // returns whether or not seq nums are used
 bool
-SubOpDGG::addressTypeToRF (DgAddressType type, DgHierNdxSysType hierNdxSysType, DgHierNdxFormType hierNdxForm,
+SubOpDGG::addressTypeToRF (DgAddressType type, DgHierNdxSysType hierNdxSysTypeIn, DgHierNdxFormType hierNdxForm,
              const DgRFBase** rf, const DgHierNdxSystemRFSBase** hierNdxSysOut, const DgRFBase** chdRF, const DgRFBase** prtRF,
              int forceRes, GeographicBoundary boundary)
 {
@@ -149,19 +149,19 @@ SubOpDGG::addressTypeToRF (DgAddressType type, DgHierNdxSysType hierNdxSysType, 
    if (hierNdxSysOut) *hierNdxSysOut = nullptr;
 
    if (type == HierNdx) {
-       DgHierNdxSystemRFSBase* hierNdxSys = DgHierNdxSystemRFSBase::makeSystem(dggs(), hierNdxSysType, hierNdxForm);
+       DgHierNdxSystemRFSBase* hierNdxSys = DgHierNdxSystemRFSBase::makeSystem(dggs(), hierNdxSysTypeIn, hierNdxForm);
        if (hierNdxSysOut) // caller wants the hier ndx system
            *hierNdxSysOut = hierNdxSys;
 
        if (hierNdxSys) {
           int r = (forceRes >= 0) ? forceRes : dgg->res();
           if (!hierNdxSys->isNdxRes(r)) {
-             std::string msg = dgg::addtype::to_string(hierNdxSysType) +
+             std::string msg = dgg::addtype::to_string(hierNdxSysTypeIn) +
                 " has no index at DGGS resolution " + dgg::util::to_string(r) +
                 "; indexed DGGS resolutions are " +
                 dgg::util::to_string(hierNdxSys->firstNdxRes()) + "-" +
                 dgg::util::to_string(hierNdxSys->lastNdxRes());
-             if (hierNdxSysType == dgg::addtype::H3)
+             if (hierNdxSysTypeIn == dgg::addtype::H3)
                 msg += " (H3 resolutions 0-15 are DGGS resolutions 2-17)";
              ::report(msg, DgBase::Fatal);
              return seqNum;
@@ -691,9 +691,9 @@ SubOpDGG::setupOp (void)
    if (isMixed43)
       getParamValue(pList(), "dggs_num_aperture_4_res", numAp4, false);
    else if (isApSeq) {
-      std::string tmp;
-      getParamValue(pList(), "dggs_aperture_sequence", tmp, false);
-      apSeq = DgApSeq(tmp);
+      std::string apSeqStr;
+      getParamValue(pList(), "dggs_aperture_sequence", apSeqStr, false);
+      apSeq = DgApSeq(apSeqStr);
    } else {
       getParamValue(pList(), "dggs_aperture", tmp, false);
       aperture = dgg::util::from_string<int>(tmp);
@@ -771,7 +771,7 @@ SubOpDGG::setupOp (void)
          ::report("SubOpDGG::setupOp() dggs_type H3 requires "
              "dggs_res_specify_type of SPECIFIED", DgBase::Fatal);
 
-      int h3Res;
+      int h3Res = -1; // stays out of range, and so is reported, if unset
       getParamValue(pList(), "dggs_res_spec", h3Res, false);
       if (h3Res < 0 || h3Res > 15)
          ::report("SubOpDGG::setupOp() dggs_type H3 requires dggs_res_spec "
@@ -819,9 +819,11 @@ SubOpDGG::setupOp (void)
               ::report("hier_indexing_system_type Z3 "
                        "requires a pure aperture 3 DGGS", DgBase::Fatal);
       } else if (hierNdxSysType == dgg::addtype::ZOrder) {
-          if (apertureType != "PURE" || (aperture != 3 && aperture != 4))
-              ::report("hier_indexing_system_type ZOrder "
-                       "requires a pure aperture 3 or 4 DGGS", DgBase::Fatal);
+          if (apertureType != "PURE" || (aperture != 3 && aperture != 4) ||
+                gridTopo == Triangle)
+              ::report("ZORDER requires a pure aperture 3 or 4 hexagon or "
+                       "diamond grid; use QUADTREE for triangle grids",
+                       DgBase::Fatal);
        } else if (hierNdxSysType == dgg::addtype::Quadtree) {
           if (gridTopo != Triangle || apertureType != "PURE" || aperture != 4)
              ::report("QUADTREE requires TRIANGLE topology with pure aperture 4",

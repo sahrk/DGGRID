@@ -143,16 +143,8 @@ SubOpIn::setupOp (void)
       inFileStr = inTextFileName;
    }
 
-   char* names = new char[inFileStr.length() + 1];
-   inFileStr.copy(names, std::string::npos);
-   names[inFileStr.length()] = 0;
-
-   char* name = strtok(names, " ");
-   while (name != NULL) {
-      inputFiles.push_back(std::string(name));
-      name = strtok(NULL, " ");
-   }
-   delete [] names;
+   // file names are separated by spaces and/or tabs
+   dgg::util::ssplit(inFileStr, inputFiles, " \t");
 
 /*
    if (op.mainOp.operation == "TRANSFORM_POINTS") {
@@ -297,11 +289,14 @@ SubOpIn::getNextLoc (void) {
 
    while (1) {
       if (pointInputFileType == "TEXT") {
-         const int maxLine = 2056;
-         char buff[maxLine];
-         inFile->getline(buff, maxLine);
-         if (!inFile->eof()) {  // we have an input line
-            loc = op.primarySubOp->inStrToPointLoc(buff);
+         std::string line;
+         bool haveLine = false;
+         while (std::getline(*inFile, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty()) { haveLine = true; break; }
+         }
+         if (haveLine) {  // we have an input line
+            loc = op.primarySubOp->inStrToPointLoc(line);
             break;
          }
       } else if (pointInputFileType == "GDAL") {

@@ -32,34 +32,22 @@ const char*
 DgDiscRFS<A, B, DB>::str2add (DgResAdd<A>* add, const char* str,
                               char delimiter) const
 {
-   if (!add) add = new DgResAdd<A>();
-
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
-
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
-
-   char* tok;
+   dgg::util::Tokenizer tok(str, delimiter);
 
    // get the resolution
-
-   tok = strtok(tmpStr, delimStr);
-   int res;
-   if (sscanf(tok, "%d", &res) != 1)
+   int res = -1;
+   if (!tok.nextInt(res) || res < 0 || res >= this->nRes())
    {
       ::report("DgDiscRFS<A, B, DB>::str2add() invalid res string " +
-               std::string(tok), DgBase::Fatal);
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
    // now get the address
-
-   const char* tmp = &(str[strlen(tok) + 1]);
    DgLocation tloc(*this->grids()[res]);
-   tmp = tloc.fromString(tmp, delimiter);
+   const char* tmp = tloc.fromString(tok.rest(), delimiter);
    const A& subAdd = *this->grids()[res]->getAddress(tloc);
-   *add = DgResAdd<A>(subAdd, res);
+   if (add) *add = DgResAdd<A>(subAdd, res);
 
    return tmp;
 

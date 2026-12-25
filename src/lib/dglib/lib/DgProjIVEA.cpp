@@ -33,26 +33,10 @@ static const DgIcosaSliceDice::RadialVertex ivRadial =
                                        DgIcosaSliceDice::RadialVertex::Vertex;
 
 ////////////////////////////////////////////////////////////////////////////////
-DgProjIVEAInv::DgProjIVEAInv (const DgRF<DgProjTriCoord, long double>& from,
-                       const DgRF<DgGeoCoord, long double>& to)
-         : DgConverter<DgProjTriCoord, long double, DgGeoCoord, long double>(from, to),
-           pProjTriRF_ (0)
-{
-   pProjTriRF_ = dynamic_cast<const DgProjTriRF*>(&fromFrame());
-
-   if (!pProjTriRF_)
-   {
-      report("DgProjIVEAInv::DgProjIVEAInv(): "
-        " fromFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-} // DgProjIVEAInv::DgProjIVEAInv
-
-////////////////////////////////////////////////////////////////////////////////
 DgGeoCoord
-DgProjIVEAInv::convertTypedAddress (const DgProjTriCoord& addIn) const
+DgProjIVEAKernel::inverse (const DgProjTriCoord& addIn) const
 {
-   const DgIcosaSliceDice& sd = projTriRF().sphIcosa().sliceDice(ivRadial);
+   const DgIcosaSliceDice& sd = projTriRF_->sphIcosa().sliceDice(ivRadial);
 
    GeoCoord ll;
    Vec2D xy;
@@ -60,37 +44,19 @@ DgProjIVEAInv::convertTypedAddress (const DgProjTriCoord& addIn) const
    xy.y = addIn.coord().y();
    if (sd.inverse(addIn.triNum(), xy, ll) == DgIcosaSliceDice::Status::Fail)
    {
-      report("DgProjIVEAInv::convertTypedAddress(): unable to invert point " +
-             std::string(addIn), DgBase::Fatal);
+      ::report("DgProjIVEAInv::convertTypedAddress(): unable to invert point " +
+               std::string(addIn), DgBase::Fatal);
    }
 
-   DgGeoCoord geoPt(ll.lon, ll.lat);
-   geoPt.normalize();
+   return DgGeoCoord(ll.lon, ll.lat);
 
-   return geoPt;
-
-} // DgGeoCoord DgProjIVEAInv::convertTypedAddress
-
-////////////////////////////////////////////////////////////////////////////////
-DgProjIVEAFwd::DgProjIVEAFwd (const DgRF<DgGeoCoord, long double>& from,
-                    const DgRF<DgProjTriCoord, long double>& to)
-         : DgConverter<DgGeoCoord, long double, DgProjTriCoord, long double>(from, to)
-{
-   pProjTriRF_= dynamic_cast<const DgProjTriRF*>(&toFrame());
-
-   if (!pProjTriRF_)
-   {
-      report("DgProjIVEAFwd::DgProjIVEAFwd(): "
-        " toFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-} // DgProjIVEAFwd::DgProjIVEAFwd
+} // DgGeoCoord DgProjIVEAKernel::inverse
 
 ////////////////////////////////////////////////////////////////////////////////
 DgProjTriCoord
-DgProjIVEAFwd::convertTypedAddress (const DgGeoCoord& addIn) const
+DgProjIVEAKernel::forward (const DgGeoCoord& addIn) const
 {
-   const DgIcosaSliceDice& sd = projTriRF().sphIcosa().sliceDice(ivRadial);
+   const DgIcosaSliceDice& sd = projTriRF_->sphIcosa().sliceDice(ivRadial);
 
    GeoCoord ll;
    ll.lon = addIn.lon();
@@ -100,13 +66,13 @@ DgProjIVEAFwd::convertTypedAddress (const DgGeoCoord& addIn) const
    Vec2D xy;
    if (sd.forward(ll, face, xy) == DgIcosaSliceDice::Status::Fail)
    {
-      report("DgProjIVEAFwd::convertTypedAddress(): unable to project point " +
-             std::string(addIn), DgBase::Fatal);
+      ::report("DgProjIVEAFwd::convertTypedAddress(): unable to project point " +
+               std::string(addIn), DgBase::Fatal);
    }
 
    return DgProjTriCoord(face, DgDVec2D(xy.x, xy.y));
 
-} // DgProjTriCoord DgProjIVEAFwd::convertTypedAddress
+} // DgProjTriCoord DgProjIVEAKernel::forward
 
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////

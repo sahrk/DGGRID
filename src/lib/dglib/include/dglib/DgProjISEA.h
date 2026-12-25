@@ -43,44 +43,19 @@
 #include <iostream>
 
 ////////////////////////////////////////////////////////////////////////////////
-class DgProjISEAFwd : public DgConverter<DgGeoCoord, long double,
-                                        DgProjTriCoord, long double> {
+struct DgProjISEAKernel {
 
-   public:
+   explicit DgProjISEAKernel (const DgProjTriRF& projTriRF)
+      : projTriRF_(&projTriRF) {}
 
-      DgProjISEAFwd (const DgRF<DgGeoCoord, long double>& geoRF,
-                       const DgRF<DgProjTriCoord, long double>& projTriRF);
+   DgProjTriCoord forward (const DgGeoCoord& addIn) const;
+   DgGeoCoord     inverse (const DgProjTriCoord& addIn) const;
 
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgProjTriCoord convertTypedAddress (const DgGeoCoord& addIn)
-                                                               const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-
+   const DgProjTriRF* projTriRF_;
 };
 
-////////////////////////////////////////////////////////////////////////////////
-class DgProjISEAInv : public DgConverter<DgProjTriCoord, long double,
-                                           DgGeoCoord, long double> {
-
-   public:
-
-      DgProjISEAInv (const DgRF<DgProjTriCoord, long double>& projTriRF,
-                          const DgRF<DgGeoCoord, long double>& geoRF);
-
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgGeoCoord convertTypedAddress (const DgProjTriCoord& addIn)
-                                                                      const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-
-};
+using DgProjISEAFwd = DgIcosaProjConverter<DgProjISEAKernel, true>;
+using DgProjISEAInv = DgIcosaProjConverter<DgProjISEAKernel, false>;
 
 ////////////////////////////////////////////////////////////////////////////////
 class DgProjISEA : public DgIcosaProj {
@@ -95,8 +70,13 @@ class DgProjISEA : public DgIcosaProj {
 
 /* C projection functions */
 
+// project onto face tri; Fatal if the point is not on that face
 Vec2D sllxy (const GeoCoord& Geovect, SphIcosa& sphico,
              int tri);
+
+// project onto face tri; returns false if the point is not on that face
+bool sllxyOnFace (const GeoCoord& Geovect, SphIcosa& sphico, int tri,
+                  Vec2D& out);
 
 IcosaGridPt snyderFwd (const GeoCoord& ll, DgSphIcosa& sphicosa);
 

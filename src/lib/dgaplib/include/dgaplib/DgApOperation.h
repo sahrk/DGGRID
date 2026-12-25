@@ -35,6 +35,8 @@ struct DgApOperation {
 
    DgApOperation (void) { }
 
+   virtual ~DgApOperation (void) = default;
+
    void addSubOp (DgApSubOperation& op)
       { subops.push_back(&op); }
 

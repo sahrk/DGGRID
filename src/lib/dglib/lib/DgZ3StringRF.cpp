@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include <dglib/DgZ3StringRF.h>
+#include <dglib/DgZ3System.h>
 #include <dglib/DgIVec2D.h>
 #include <dglib/DgRadixString.h>
 
@@ -90,11 +91,8 @@ DgZ3StringRF::invQuantify (const DgHierNdxStringCoord& addIn) const
 {
     std::string addstr = addIn.valString();
 
-    // first get the quad number
-    std::string qstr = addstr.substr(0, 2);
-    if (qstr[0] == '0') // leading 0
-       qstr = qstr.substr(1, 1);
-    int quadNum = std::stoi(qstr);
+    // validate the index and get the quad number
+    int quadNum = DgZ3System::validateString(addstr, this->res());
 
     // res 0 is just the quad number
     if (effRes_ == 0)

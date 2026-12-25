@@ -77,10 +77,8 @@ int main (int argc, char* argv[])
                hFlag = true;
             else if (argv[i][1] == 'v')
                vFlag = true;
-            else {
+            else
                flagErr = true;
-               break;
-            }
 
             if (!flagErr && numFlags > 1) {
                if (argv[i][2] == 'h')
@@ -192,7 +190,7 @@ int main (int argc, char* argv[])
    // grab the value before the op is cleaned
    bool pauseBeforeExit = theOperation.mainOp.pauseBeforeExit;
 
-   theOperation.cleanupAll();
+   theOperation.cleanup();
 
    if (pauseBeforeExit)
       pause("before exit");

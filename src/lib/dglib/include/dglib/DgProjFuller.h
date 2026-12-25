@@ -43,44 +43,19 @@
 #include <iostream>
 
 ////////////////////////////////////////////////////////////////////////////////
-class DgProjFullerFwd : public DgConverter<DgGeoCoord, long double,
-                                        DgProjTriCoord, long double> {
+struct DgProjFullerKernel {
 
-   public:
+   explicit DgProjFullerKernel (const DgProjTriRF& projTriRF)
+      : projTriRF_(&projTriRF) {}
 
-      DgProjFullerFwd (const DgRF<DgGeoCoord, long double>& geoRF,
-                       const DgRF<DgProjTriCoord, long double>& projTriRF);
+   DgProjTriCoord forward (const DgGeoCoord& addIn) const;
+   DgGeoCoord     inverse (const DgProjTriCoord& addIn) const;
 
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgProjTriCoord convertTypedAddress (const DgGeoCoord& addIn)
-                                                               const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-
+   const DgProjTriRF* projTriRF_;
 };
 
-////////////////////////////////////////////////////////////////////////////////
-class DgProjFullerInv : public DgConverter<DgProjTriCoord, long double,
-                                           DgGeoCoord, long double> {
-
-   public:
-
-      DgProjFullerInv (const DgRF<DgProjTriCoord, long double>& projTriRF,
-                          const DgRF<DgGeoCoord, long double>& geoRF);
-
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgGeoCoord convertTypedAddress (const DgProjTriCoord& addIn)
-                                                                      const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-
-};
+using DgProjFullerFwd = DgIcosaProjConverter<DgProjFullerKernel, true>;
+using DgProjFullerInv = DgIcosaProjConverter<DgProjFullerKernel, false>;
 
 ////////////////////////////////////////////////////////////////////////////////
 class DgProjFuller : public DgIcosaProj {
@@ -94,6 +69,11 @@ class DgProjFuller : public DgIcosaProj {
 };
 
 IcosaGridPt fullerFwd (const GeoCoord& ll, DgSphIcosa& sphicosa);
+
+// project onto icosahedron face face; returns false if the result is not
+// finite
+bool fullerFwdOnFace (const GeoCoord& ll, const SphIcosa& si, int face,
+                      Vec2D& out);
 GeoCoord fullerInv (const IcosaGridPt& pt, SphIcosa& sphicosa);
 
 ////////////////////////////////////////////////////////////////////////////////

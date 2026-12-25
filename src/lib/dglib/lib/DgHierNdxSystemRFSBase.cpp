@@ -60,8 +60,10 @@ DgHierNdxSystemRFSBase::makeSystem (const DgIDGGSBase& dggsIn,
          sys = DgZ7System::makeSystem(dggsIn, extModeInt, "Z7");
          break;
        case dgg::addtype::ZOrder:
-         if (!dggsIn.isPure() || (dggsIn.aperture() != 3 && dggsIn.aperture() != 4)) {
-            ::report("DgHexIDGGS::makeRF() ZOrder only available for pure aperture 3 or 4 grids", DgBase::Fatal);
+         if (!dggsIn.isPure() || (dggsIn.aperture() != 3 && dggsIn.aperture() != 4) ||
+               dggsIn.gridTopo() == Triangle) {
+            ::report("ZORDER requires a pure aperture 3 or 4 hexagon or diamond "
+                     "grid; use QUADTREE for triangle grids", DgBase::Fatal);
          }
          sys = DgZOrderSystem::makeSystem(dggsIn, extModeInt, "ZOrder");
          break;

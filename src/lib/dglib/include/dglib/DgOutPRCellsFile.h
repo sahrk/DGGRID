@@ -42,7 +42,7 @@ class DgOutPRCellsFile : public DgOutLocTextFile {
       DgOutPRCellsFile (const DgRFBase& rfIn, const std::string& fileNameIn = "",
                    int precision = 7, DgReportLevel failLevel = DgBase::Fatal);
 
-      virtual ~DgOutPRCellsFile (void) { if (good()) close(); }
+      virtual ~DgOutPRCellsFile (void) { if (good()) DgOutPRCellsFile::close(); }
 
       virtual void close (void) { std::ofstream::close(); }
 

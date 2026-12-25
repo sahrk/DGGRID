@@ -88,10 +88,52 @@ DgZOrderSystem::DgZOrderSystem (const DgIDGGSBase& dggsIn, bool extModeIntIn, co
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+int
+DgZOrderSystem::validateString (const std::string& value, int res,
+                                int aperture, bool hasPoleQuads)
+{
+   const int minQuad = hasPoleQuads ? 0 : 1;
+   const int maxQuad = hasPoleQuads ? 11 : 10;
+   const std::string quadRange = hasPoleQuads ? "00 through 11"
+                                              : "01 through 10";
+   if (value.size() < 2 || value[0] < '0' || value[0] > '9' ||
+         value[1] < '0' || value[1] > '9' ||
+         (value[0] - '0') * 10 + (value[1] - '0') < minQuad ||
+         (value[0] - '0') * 10 + (value[1] - '0') > maxQuad)
+      ::report("ZORDER index must begin with a two-digit quad number " +
+               quadRange + " for this grid: " + value, DgBase::Fatal);
+
+   const int quadNum = (value[0] - '0') * 10 + (value[1] - '0');
+
+   if (value.size() != static_cast<std::size_t>(res) + 2)
+      ::report("ZORDER index " + value + " must have exactly " +
+               dgg::util::to_string(res) + " digits after the two-digit "
+               "quad number; got " +
+               dgg::util::to_string((int) value.size() - 2), DgBase::Fatal);
+
+   const char maxDigit = (aperture == 3) ? '2' : '3';
+   for (std::size_t k = 2; k < value.size(); ++k) {
+      if (value[k] < '0' || value[k] > maxDigit)
+         ::report("ZORDER index " + value + " has an invalid digit; "
+                  "digits must be 0 through " + std::string(1, maxDigit),
+                  DgBase::Fatal);
+      if ((quadNum == 0 || quadNum == 11) && value[k] != '0')
+         ::report("ZORDER index " + value + " is not a valid cell: quads 00 "
+                  "and 11 each contain a single cell with all digits 0",
+                  DgBase::Fatal);
+   }
+
+   return quadNum;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 DgHierNdxIntCoord
 DgZOrderSystem::toIntCoord (const DgHierNdxStringCoord& addIn, int gridRes) const
 {
     std::string addstr = addIn.valString();
+    const int quadNum = validateString(addstr, gridRes,
+                           (int) dggs().aperture(),
+                           dggs().idggBase(0).gridTopo() == Hexagon);
     if (addstr.size() - 2 > MAX_ZORDER_RES) {
      report("DgZOrderSystem::toIntCoord(): "
         " input resolution exceeds max ZOrder resolution of 30", DgBase::Fatal);
@@ -99,24 +141,13 @@ DgZOrderSystem::toIntCoord (const DgHierNdxStringCoord& addIn, int gridRes) cons
 
     uint64_t z = 0;
 
-    // first get the quad number and add to the val
-    std::string qstr = addstr.substr(0, 2);
-    if (qstr[0] == '0') // leading 0
-       qstr = qstr.substr(1, 1);
-    int quadNum = std::stoi(qstr);
+    // add the quad number (validated above) to the val
     ZORDER_SET_QUADNUM(z, quadNum);
 
     int index = 2; // skip the two quad digits
 
-    // the rest is the radix string — length must match grid resolution
+    // the rest is the radix string (length validated above)
     std::string radStr = addstr.substr(index);
-    if ((int) radStr.size() != gridRes) {
-       report("DgZOrderSystem::toIntCoord(): Z-order digit string must have "
-              "exactly gridRes radix digits after the base cell (2 digits); "
-              "got " + dgg::util::to_string((int) radStr.size()) +
-              " expected " + dgg::util::to_string(gridRes),
-              DgBase::Fatal);
-    }
 
     int r = 1;
     for (const char& digit: radStr) {

@@ -73,7 +73,7 @@ DgRFNetwork::getConverter (const DgRFBase& fromFrame,
 {
    // check for network match
 
-   if (fromFrame.network() != *this && toFrame.network() != *this)
+   if (fromFrame.network() != *this || toFrame.network() != *this)
    {
       report("DgRFNetwork::getConverter() network mismatch",
              DgBase::Fatal);

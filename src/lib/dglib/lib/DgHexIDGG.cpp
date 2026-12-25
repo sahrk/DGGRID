@@ -43,7 +43,7 @@ DgHexIDGG::DgHexIDGG (const DgHexIDGGS& dggs, unsigned int aperture,
    : DgIDGG (&dggs, aperture, res, name, Hexagon, D6, precision),
 	   scaleFac_ (1.0L), rotRads_ (0.0L)
 {
-   initialize();
+   DgHexIDGG::initialize();
 
 } // DgHexIDGG::DgHexIDGG
 
@@ -54,7 +54,7 @@ DgHexIDGG::DgHexIDGG (const DgHexIDGG& rfIn)
                  rfIn.precision()),
 	scaleFac_ (rfIn.scaleFac()), rotRads_ (rfIn.rotRads())
 {
-   initialize();
+   DgHexIDGG::initialize();
 
 } // DgHexIDGG::DgHexIDGG
 

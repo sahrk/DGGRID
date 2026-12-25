@@ -47,7 +47,7 @@ class DgDVec2D {
                                 long double fraction)
                        { return pt2 * fraction + pt1 * (M_ONE - fraction); }
 
-      static const DgDVec2D& undefDgDVec2D;
+      static const DgDVec2D undefDgDVec2D;
 
       DgDVec2D (void) { x_ = M_ZERO; y_ = M_ZERO; }
 

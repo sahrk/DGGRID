@@ -22,7 +22,18 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <iostream>
+#include <limits>
+#include <new>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <dglib/DgBoundedIDGG.h>
 #include <dglib/DgCell.h>
@@ -47,6 +58,66 @@ struct Val {
    double mean;
    bool* presVec;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+// total physical memory in bytes, or 0 if it cannot be determined
+static unsigned long long int
+physicalMemoryBytes (void)
+{
+#if defined(_WIN32)
+   MEMORYSTATUSEX status;
+   status.dwLength = sizeof(status);
+   if (GlobalMemoryStatusEx(&status))
+      return static_cast<unsigned long long int>(status.ullTotalPhys);
+   return 0;
+#else
+   const long pages = sysconf(_SC_PHYS_PAGES);
+   const long pageSize = sysconf(_SC_PAGE_SIZE);
+   if (pages > 0 && pageSize > 0)
+      return static_cast<unsigned long long int>(pages) *
+             static_cast<unsigned long long int>(pageSize);
+   return 0;
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// report that the bins for nCells cells cannot be allocated
+static void
+reportBinMemory (const std::string& what, unsigned long long int nCells,
+                 int nPresClasses, const std::string& advice,
+                 unsigned long long int physBytes = 0)
+{
+   const unsigned long long int perCell = sizeof(Val) +
+         static_cast<unsigned long long int>(nPresClasses) * sizeof(bool);
+   std::string msg = what + ": insufficient memory to allocate bins for " +
+         dgg::util::addCommas(nCells) + " cells";
+   if (nCells <= std::numeric_limits<unsigned long long int>::max() / perCell)
+      msg += " (about " + dgg::util::addCommas(nCells * perCell) + " bytes";
+   else
+      msg += " (more than " +
+             dgg::util::addCommas(std::numeric_limits<unsigned long long int>::max()) +
+             " bytes";
+   if (physBytes > 0)
+      msg += "; physical memory is " + dgg::util::addCommas(physBytes) + " bytes";
+   msg += ")";
+   ::report(msg + "; " + advice, DgBase::Fatal);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// before allocating, refuse bins that would need more than the machine's
+// physical memory; with memory overcommit such an allocation may succeed and
+// the process is then killed by the OS without an error message
+static void
+checkBinMemory (const std::string& what, unsigned long long int nCells,
+                int nPresClasses, const std::string& advice)
+{
+   const unsigned long long int perCell = sizeof(Val) +
+         static_cast<unsigned long long int>(nPresClasses) * sizeof(bool);
+   const unsigned long long int physBytes = physicalMemoryBytes();
+   if (nCells > std::numeric_limits<unsigned long long int>::max() / perCell ||
+       (physBytes > 0 && nCells * perCell > physBytes))
+      reportBinMemory(what, nCells, nPresClasses, advice, physBytes);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 SubOpBinPts::SubOpBinPts (OpBasic& _op, bool _activate)
@@ -112,8 +183,8 @@ SubOpBinPts::outputCell (unsigned long int sNum, const Val& val) const {
 void
 SubOpBinPts::outputCell(const DgLocation& loc, const Val& val) const
 {
-      // create the data fields
-      DgDataList* data = new DgDataList();
+      // create the data fields; the output path copies them, so we own the list
+      std::unique_ptr<DgDataList> data(new DgDataList());
       if (outputCount) {
          DgDataFieldInt* fld =
               new DgDataFieldInt(outputCountFldName, val.nVals);
@@ -148,7 +219,7 @@ SubOpBinPts::outputCell(const DgLocation& loc, const Val& val) const
          }
       }
 
-      op.outOp.outputCellAdd2D(loc, nullptr, data);
+      op.outOp.outputCellAdd2D(loc, nullptr, data.get());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -281,11 +352,15 @@ SubOpBinPts::inStrToPointLoc (const std::string& inStr) const {
       // all fields in the DataList are std::strings; replace with appropriate types
       // first field is the value field, stored as a std::string in text input
       // other fields are ignored
-      const DgDataFieldString* valField =
-           dynamic_cast<const DgDataFieldString*>(loc->dataList()->list()[0]);
-      const char* valStr = valField->value();
-      double val;
-      if (!sscanf(valStr, "%lf", &val)) {
+      const DgDataList* dl = loc->dataList();
+      const DgDataFieldString* valField = (dl && !dl->list().empty()) ?
+           dynamic_cast<const DgDataFieldString*>(dl->list()[0]) : nullptr;
+      if (!valField)
+         ::report("inStrToPointLoc(): missing value field in input line: " +
+                  inStr, DgBase::Fatal);
+
+      double val = 0.0;
+      if (sscanf(valField->value().c_str(), "%lf", &val) != 1) {
          ::report("inStrToPointLoc(): invalid value field in file", DgBase::Fatal);
       }
 
@@ -326,9 +401,24 @@ SubOpBinPts::binPtsGlobal (void) {
    const DgIDGGBase& dgg = op.dggOp.dgg();
 
    // create an array to store the values
-   Val* vals = new Val[dgg.bndRF().size()];
-   for (unsigned long int i = 0; i < dgg.bndRF().size(); i++)
-      initVal(vals[i], outputPresVec);
+   const int nPres = outputPresVec ? (int) op.inOp.inputFiles.size() : 0;
+   const char* globalAdvice = "use bin_coverage PARTIAL";
+   if (!dgg.bndRF().validSize())
+      ::report("bin_coverage GLOBAL: insufficient memory: the grid at this "
+               "resolution has too many cells to store one bin per cell; " +
+               std::string(globalAdvice), DgBase::Fatal);
+
+   const unsigned long long int nCells = dgg.bndRF().size();
+   checkBinMemory("bin_coverage GLOBAL", nCells, nPres, globalAdvice);
+   Val* vals = nullptr;
+   try {
+      vals = new Val[nCells];
+      for (unsigned long long int i = 0; i < nCells; i++)
+         initVal(vals[i], outputPresVec);
+   } catch (const std::bad_alloc&) {
+      reportBinMemory("bin_coverage GLOBAL", nCells, nPres, globalAdvice,
+                      physicalMemoryBytes());
+   }
 
    // now process the points in each input file
    if (useValInput)
@@ -390,8 +480,8 @@ class QuadVals {
       bool isUsed;
       DgIVec2D offset;     // offset of min (i, j)
       DgIVec2D upperRight; // (maxi, maxj) relative to offset
-      int numI;
-      int numJ;
+      long long int numI;
+      long long int numJ;
 
       Val** vals;
 
@@ -465,13 +555,28 @@ SubOpBinPts::binPtsPartial (void)
 
       qv.upperRight = qv.upperRight - qv.offset; // make relative
 
-      qv.numI = (int) qv.upperRight.i() + 1;
-      qv.numJ = (int) qv.upperRight.j() + 1;
-      qv.vals = new Val*[qv.numI];
-      for (int i = 0; i < qv.numI; i++) {
-         qv.vals[i] = new Val[qv.numJ];
-         for (int j = 0; j < qv.numJ; j++)
-            initVal(qv.vals[i][j], outputPresVec);
+      qv.numI = qv.upperRight.i() + 1;
+      qv.numJ = qv.upperRight.j() + 1;
+      const int nPres = outputPresVec ? (int) op.inOp.inputFiles.size() : 0;
+      const std::string partialWhat = "bin_coverage PARTIAL (quad " +
+            dgg::util::to_string(q) + ")";
+      const std::string partialAdvice = "the input points span too large an "
+            "area of this quad at this resolution; use a coarser resolution or "
+            "split the input";
+      const unsigned long long int nQuadCells =
+            static_cast<unsigned long long int>(qv.numI) *
+            static_cast<unsigned long long int>(qv.numJ);
+      checkBinMemory(partialWhat, nQuadCells, nPres, partialAdvice);
+      try {
+         qv.vals = new Val*[qv.numI];
+         for (long long int i = 0; i < qv.numI; i++) {
+            qv.vals[i] = new Val[qv.numJ];
+            for (long long int j = 0; j < qv.numJ; j++)
+               initVal(qv.vals[i][j], outputPresVec);
+         }
+      } catch (const std::bad_alloc&) {
+         reportBinMemory(partialWhat, nQuadCells, nPres, partialAdvice,
+                         physicalMemoryBytes());
       }
    }
 
@@ -512,8 +617,8 @@ SubOpBinPts::binPtsPartial (void)
          QuadVals& qv = qvals[q];
          if (!qv.isUsed) continue;
 
-         for (int i = 0; i < qv.numI; i++) {
-            for (int j = 0; j < qv.numJ; j++) {
+         for (long long int i = 0; i < qv.numI; i++) {
+            for (long long int j = 0; j < qv.numJ; j++) {
                if (qv.vals[i][j].nVals > 0)
                   qv.vals[i][j].mean = (qv.vals[i][j].total / qv.vals[i][j].nVals);
             }
@@ -552,8 +657,8 @@ SubOpBinPts::binPtsPartial (void)
          QuadVals& qv = qvals[q];
          if (!qv.isUsed) continue;
 
-         for (int i = 0; i < qv.numI; i++) {
-            for (int j = 0; j < qv.numJ; j++) {
+         for (long long int i = 0; i < qv.numI; i++) {
+            for (long long int j = 0; j < qv.numJ; j++) {
                Val outVal;
                initVal(outVal, false); // don't allocate presVec
                outVal = qv.vals[i][j]; // shallow copy
@@ -576,10 +681,10 @@ SubOpBinPts::binPtsPartial (void)
       QuadVals& qv = qvals[q];
       if (!qv.isUsed) continue;
 
-      for (int i = 0; i < qv.numI; i++) {
+      for (long long int i = 0; i < qv.numI; i++) {
 
          if (outputPresVec)
-            for (int j = 0; j < qv.numJ; j++)
+            for (long long int j = 0; j < qv.numJ; j++)
                delete [] qv.vals[i][j].presVec;
 
          delete [] qv.vals[i];

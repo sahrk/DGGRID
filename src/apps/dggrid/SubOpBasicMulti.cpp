@@ -41,54 +41,47 @@ SubOpBasicMulti::SubOpBasicMulti (OpBasic& _op, bool _activate)
 
 ////////////////////////////////////////////////////////////////////////////////
 DgLocationData* SubOpBasicMulti::inStrToPointLoc(const std::string& inStr) const {
-    // Setup for strtok
-    char delimStr[2];
-    delimStr[0] = op.inOp.inputDelimiter;
-    delimStr[1] = '\0';
-
-    // Allocate a modifiable buffer for strtok
-    char* buff = new char[inStr.length() + 1];
-    strcpy(buff, inStr.c_str());
-
     DgLocationData* loc = nullptr;
     const char* remainder = nullptr;
 
     if (op.inOp.inSeqNum) {
         // Parse sequence number
-        char* snStr = strtok(buff, delimStr);
-        if (!snStr) {
-            ::report("inStrToPointLoc(): missing sequence number", DgBase::Fatal);
-        }
-
-        uint64_t sNum;
-        if (sscanf(snStr, "%" SCNu64, &sNum) != 1) {
-            ::report("inStrToPointLoc(): invalid SEQNUM " + std::string(snStr), DgBase::Fatal);
+        dgg::util::Tokenizer tok(inStr.c_str(), op.inOp.inputDelimiter);
+        unsigned long long int sNum = 0;
+        if (!tok.nextULLong(sNum)) {
+            if (tok.lastTokenForMsg() == "\"\"")
+                ::report("inStrToPointLoc(): missing sequence number", DgBase::Fatal);
+            else
+                ::report("inStrToPointLoc(): invalid SEQNUM " + tok.lastTokenForMsg(), DgBase::Fatal);
+            return nullptr;
         }
 
         // Retrieve location from sequence number
         const DgIDGGBase& inDgg = static_cast<const DgIDGGBase&>(*op.inOp.pInRF);
         DgLocation* tmpLoc = inDgg.bndRF().locFromSeqNum(sNum);
-        if (!inDgg.bndRF().validLocation(*tmpLoc))
-            ::report("inStrToPointLoc(): invalid SEQNUM " + std::string(snStr), DgBase::Fatal);
+        if (!inDgg.bndRF().validLocation(*tmpLoc)) {
+            delete tmpLoc;
+            ::report("inStrToPointLoc(): invalid SEQNUM " + tok.lastTokenForMsg(), DgBase::Fatal);
+            return nullptr;
+        }
         loc = new DgLocationData(*tmpLoc);
         delete tmpLoc;
 
-        if (inStr.length() > strlen(buff))
-           remainder = buff + strlen(snStr) + 1;
+        remainder = tok.rest();
     } else {
         // Parse location directly from std::string
         loc = new DgLocationData(*op.inOp.pInRF);
-        remainder = loc->fromString(buff, op.inOp.inputDelimiter);
+        remainder = loc->fromString(inStr.c_str(), op.inOp.inputDelimiter);
     }
 
     // Skip leading whitespace in the remainder
-    while (remainder && isspace(*remainder)) {
+    while (remainder && isspace(static_cast<unsigned char>(*remainder))) {
         remainder++;
     }
 
     // Parse remainder into a single data field
     DgDataList* data = nullptr;
-    if (remainder && strlen(remainder) > 0) {
+    if (remainder && *remainder != '\0') {
         data = new DgDataList();
         std::string remStr(remainder);
 
@@ -100,72 +93,8 @@ DgLocationData* SubOpBasicMulti::inStrToPointLoc(const std::string& inStr) const
     // Assign the parsed data list to the location
     loc->setDataList(data);
 
-    // Clean up dynamically allocated memory
-    delete[] buff;
-
     return loc;
 } // DgLocationData* SubOpBasicMulti::inStrToPointLoc
-
-/*
-////////////////////////////////////////////////////////////////////////////////
-DgCell*
-SubOpBasicMulti::inStrToPointCell (const std::string& inStr) const {
-
-   // setup for strtok
-   char delimStr[2];
-   delimStr[0] = op.inOp.inputDelimiter;
-   delimStr[1] = '\0';
-
-   // parse the address to get the node
-   const char* remainder = nullptr;
-   char* buff = new char[inStr.length() + 1];
-   strcpy(buff, inStr.c_str());
-   DgLocation* loc = nullptr;
-   if (op.inOp.inSeqNum) {
-      char* snStr;
-      snStr = strtok(buff, delimStr);
-      uint64_t sNum;
-      if (sscanf(snStr, "%" SCNu64, &sNum) != 1) {
-         ::report("doTransform(): invalid SEQNUM " + std::string(snStr),
-                     DgBase::Fatal);
-      }
-
-      const DgIDGGBase& inDgg = static_cast<const DgIDGGBase&>(*op.inOp.pInRF);
-      loc = inDgg.bndRF().locFromSeqNum(sNum);
-      if (!inDgg.bndRF().validLocation(*loc))
-         ::report("doTransform(): invalid SEQNUM " + std::string(snStr),
-                     DgBase::Fatal);
-      remainder = &(buff[strlen(snStr)]);
-   } else {
-      loc = new DgLocation(*op.inOp.pInRF);
-      remainder = loc->fromString(buff, op.inOp.inputDelimiter);
-   }
-
-   // skip any whitespace
-   while (remainder && isspace(*remainder)) remainder++;
-
-   // remainder of line is a single data field
-   // (this should really parse the line into multiple fields)
-   DgDataList* data = nullptr;
-   if (remainder && strlen(remainder) > 0) {
-      data = new DgDataList();
-      std::string remStr(remainder);
-      DgDataFieldString* field = new DgDataFieldString("data", remStr);
-      data->list().push_back(field);
-   }
-
-   // build the cell
-   DgCell* cell = new DgCell();
-   cell->setNode(*loc);
-   cell->setDataList(data);
-
-   // cleanup
-   delete loc;
-
-   return cell;
-
-} // DgCell* SubOpBasicMulti::inStrToPointCell
-*/
 
 ////////////////////////////////////////////////////////////////////////////////
 std::string

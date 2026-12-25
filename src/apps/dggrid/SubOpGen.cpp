@@ -232,7 +232,7 @@ SubOpGen::setupOp (void)
    std::string regFileStr;
    getParamValue(pList(), "clip_region_files", regFileStr, false);
 
-   dgg::util::ssplit(regFileStr, regionFiles);
+   dgg::util::ssplit(regFileStr, regionFiles, " \t");
 
    getParamValue(pList(), "geodetic_densify", geoDens, false);
    geoDens *= M_PI / 180.0;

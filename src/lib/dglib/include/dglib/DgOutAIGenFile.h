@@ -42,7 +42,7 @@ class DgOutAIGenFile : public DgOutLocTextFile {
                    int precision = 7, bool isPointFile = false,
                    DgReportLevel failLevel = DgBase::Fatal);
 
-      virtual ~DgOutAIGenFile (void) { if (good()) close(); }
+      virtual ~DgOutAIGenFile (void) { if (good()) DgOutAIGenFile::close(); }
 
       virtual void close (void) { *this << "END" << std::endl; std::ofstream::close(); }
 

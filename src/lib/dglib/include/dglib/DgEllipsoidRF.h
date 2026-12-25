@@ -55,10 +55,6 @@ class DgGeoCoord : public DgDVec2D {
       static long double gcDist (const DgGeoCoord& g1, const DgGeoCoord& g2,
                             bool rads = true);
 
-      static DgGeoCoord gcIntersect (const DgGeoCoord& g11,
-                  const DgGeoCoord& g12, const DgGeoCoord& g21,
-                  const DgGeoCoord& g22);
-
       static long double geoTriArea (const DgGeoCoord& g1, const DgGeoCoord& g2,
                                 const DgGeoCoord& g3);
 
@@ -394,14 +390,16 @@ operator<< (std::ostream& stream, const DgEllipsoidRF& ell)
 */
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <cfloat>
 #include <cmath>
 
-/**** macros ****/
+/**** constants ****/
 
-#define UNDEFVAL  LDBL_MAX
-#define UNDEFINT  INT_MAX
-
-#define PRECISION 0.0000000000005L /* precise 12 digits after dot  */
+namespace dgg {
+   constexpr long double UNDEFVAL  = LDBL_MAX;
+   constexpr int         UNDEFINT  = INT_MAX;
+   constexpr long double PRECISION = 0.0000000000005L; // 12 digits after the dot
+}
 
 /**** typedefs ****/
 
@@ -545,10 +543,6 @@ int ptinsphTri(const GeoCoord& pt, GeoCoord sTri[3]);
 
 /* return the middle point of the great circle */
 GeoCoord GCmidpoint(const GeoCoord& pp1, const GeoCoord& pp2);
-
-/* return intersect point of two great circle */
-GeoCoord GCintersect(const GeoCoord& sv11, const GeoCoord& sv12,
-                     const GeoCoord& sv21, const GeoCoord& sv22, int sign);
 
 /* return latitude of a point with known longtitude on great circle */
 long double GCptlat(long double lon, const GeoCoord& sv1, const GeoCoord& sv2);
