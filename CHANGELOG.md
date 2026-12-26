@@ -5,7 +5,7 @@ All changes are by Kevin Sahr, unless otherwise noted.
 
 ## [9.41] - 2026-12-25
 ### Added
-- added page listing software built on DGGRID (thanks @Khansuhai)
+- documentation page listing software built on DGGRID (thanks @Khansuhai)
 ### Fixed
 - ISEA and FULLER inverse precision near poles and face centres
 - last input record dropped when a file has no trailing newline
