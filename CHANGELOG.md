@@ -3,7 +3,7 @@ All notable changes to this project will be documented in this file.
 
 All changes are by Kevin Sahr, unless otherwise noted.
 
-## [9.41] - 2026-12-25
+## [9.41] - 2026-12-26
 ### Added
 - documentation page listing software built on DGGRID (thanks @Khansuhai)
 ### Fixed
