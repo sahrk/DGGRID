@@ -15,6 +15,7 @@ Welcome to DGGRID's documentation!
 
    dggrid_manual
    cpp
+   related_software
 
 
 
