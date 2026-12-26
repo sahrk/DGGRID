@@ -30,8 +30,8 @@
 #include <string>
 
 #define DGDEBUG             0
-#define DGGRID_VERSION      "9.4"
-#define DGGRID_RELEASE_DATE "December 1, 2026"
+#define DGGRID_VERSION      "9.41"
+#define DGGRID_RELEASE_DATE "December 26, 2026"
 
 // macro for intentional switch statement fallthrough
 #if defined(__GNUC__) && __GNUC__ >= 7 || defined(__clang__) && __clang_major__ >= 12

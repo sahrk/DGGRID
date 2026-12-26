@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.20)
 
 project (dggrid
-  VERSION 9.4
+  VERSION 9.41
   LANGUAGES C CXX
 )
 
