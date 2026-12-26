@@ -1,7 +1,7 @@
 # __DGGRID__
 
 ## General Information
-__DGGRID__ version 9.4 released December 1, 2026
+__DGGRID__ version 9.41 released December 26, 2026
 
 https://github.com/sahrk/DGGRID
 

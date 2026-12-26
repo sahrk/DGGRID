@@ -47,6 +47,8 @@ template <class T> class DgHierNdxCoord  {
       DgHierNdxCoord (const DgHierNdxCoord<T>& coord)
               { value_ = coord.value(); }
 
+      virtual ~DgHierNdxCoord (void) = default;
+
       void setValue (T value) { value_ = value; }
 
       T value (void) const { return value_; }

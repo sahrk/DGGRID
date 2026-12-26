@@ -47,7 +47,7 @@ class DgOutputStream : public std::ofstream, public DgBase {
                       const std::string& suffix    = std::string(""),
                       DgReportLevel failLevel = DgBase::Fatal);
 
-     ~DgOutputStream (void) { close(); }
+     ~DgOutputStream (void) { DgOutputStream::close(); }
 
     bool open (std::string fileName, DgReportLevel failLevel = DgBase::Fatal);
 
@@ -59,6 +59,8 @@ class DgOutputStream : public std::ofstream, public DgBase {
       const std::string& suffix   (void) { return suffix_; }
 
    protected:
+
+      bool openStream (std::string fileName, DgReportLevel failLevel);
 
       std::string fileName_;
       std::string suffix_;

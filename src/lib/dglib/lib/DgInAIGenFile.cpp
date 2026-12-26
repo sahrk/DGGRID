@@ -209,8 +209,8 @@ DgInAIGenFile::extract (DgCell& cell)
          }
          fixSciNotation(nextLine);
 
-         std::istringstream iss(nextLine);
-         iss >> x >> y;
+         std::istringstream vertIss(nextLine);
+         vertIss >> x >> y;
 
          DgAddressBase* add = rf().vecAddress(DgDVec2D(x, y));
          poly->addressVec().push_back(add); // polygon should delete when done

@@ -36,25 +36,32 @@ const char*
 DgQuadtreeRF::str2add (DgHierNdxIntCoord* add, const char* str, char delimiter) const
 {
    DgQuadtreeSystem::validateResolution(res());
-   if (!str || !*str)
+   if (!str || !*str) {
       report("QUADTREE requires a hexadecimal index", DgBase::Fatal);
-   const char* end = str;
-   while (*end && *end != delimiter) ++end;
-   const std::size_t length = end - str;
-   if (length == 0 || length > 16)
+      return nullptr;
+   }
+   dgg::util::Tokenizer tok(str, delimiter);
+   const char* start = nullptr;
+   std::size_t length = 0;
+   if (!tok.nextToken(start, length) || length > 16) {
       report("QUADTREE INT64 requires 1 through 16 hexadecimal characters", DgBase::Fatal);
+      return nullptr;
+   }
    uint64_t value = 0;
-   for (const char* p = str; p != end; ++p) {
+   for (std::size_t i = 0; i < length; ++i) {
+      const char c = start[i];
       int digit = -1;
-      if (*p >= '0' && *p <= '9') digit = *p - '0';
-      else if (*p >= 'a' && *p <= 'f') digit = *p - 'a' + 10;
-      else if (*p >= 'A' && *p <= 'F') digit = *p - 'A' + 10;
-      if (digit < 0)
+      if (c >= '0' && c <= '9') digit = c - '0';
+      else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+      else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+      if (digit < 0) {
          report("QUADTREE INT64 contains an invalid hexadecimal character", DgBase::Fatal);
+         return nullptr;
+      }
       value = (value << 4) | static_cast<uint64_t>(digit);
    }
    DgHierNdxIntCoord coord(value);
    system().toStringCoord(coord); // validate root and resolution-dependent padding
    if (add) *add = coord;
-   return (*end && *(end + 1)) ? end + 1 : nullptr;
+   return tok.rest();
 }

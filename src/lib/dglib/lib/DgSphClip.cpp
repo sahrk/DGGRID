@@ -37,6 +37,12 @@ namespace {
 
 static constexpr long double kDupAngleTol = 1.0e-15L;
 static constexpr long double kAntipodalDotTol = -1.0L + 1.0e-12L;
+// Minimum hemisphere margin: every ring vertex v must satisfy v . h >= this.
+// ringContains() projects onto the gnomonic plane at h, where a vertex at
+// margin m lands about 1/m from the origin (~1e9 at the minimum), so the
+// winding test loses precision only for queries very near such far-out
+// edges. Raising this rejects near-hemisphere rings ("split the polygon")
+// instead.
 static constexpr long double kHemiMarginMin = 1.0e-9L;
 
 // Build an orthonormal tangent basis (u, w) perpendicular to unit vector n
@@ -44,7 +50,7 @@ static constexpr long double kHemiMarginMin = 1.0e-9L;
 void makeTangentBasis(const DgDVec3D& n, DgDVec3D& u, DgDVec3D& w)
 {
    const DgDVec3D ref =
-         (std::fabsl(n.z()) < 0.9L) ? DgDVec3D(0.0L, 0.0L, 1.0L)
+         (fabsl(n.z()) < 0.9L) ? DgDVec3D(0.0L, 0.0L, 1.0L)
                                     : DgDVec3D(1.0L, 0.0L, 0.0L);
    u = (ref - n * ref.dot(n)).normalized();
    w = n.cross(u).normalized();
@@ -276,7 +282,7 @@ long double pointToArcAngle(const DgDVec3D& q, const DgDVec3D& a, const DgDVec3D
    const DgDVec3D tb = b.cross(nu);
    if (q.dot(ta) >= 0.0L && q.dot(tb) >= 0.0L) {
       // Closest point lies in the interior of the arc: angle = asin(|q . nu|).
-      const long double s = std::min(1.0L, std::fabsl(q.dot(nu)));
+      const long double s = std::min(1.0L, fabsl(q.dot(nu)));
       return asinl(s);
    }
    return std::min(DgDVec3D::angleBetween(q, a), DgDVec3D::angleBetween(q, b));
@@ -620,13 +626,13 @@ DgSphClip::preclipRingToWindow (const DgSphRing& ring,
       const size_t m = poly.size();
       DgDVec3D prev = poly.back();
       long double dPrev = n.dot(prev);
-      if (std::fabsl(dPrev) <= kPlaneZero) dPrev = 0.0L;
+      if (fabsl(dPrev) <= kPlaneZero) dPrev = 0.0L;
       bool prevIn = (dPrev >= 0.0L);
 
       for (size_t i = 0; i < m; ++i) {
          const DgDVec3D& curr = poly[i];
          long double dCurr = n.dot(curr);
-         if (std::fabsl(dCurr) <= kPlaneZero) dCurr = 0.0L;
+         if (fabsl(dCurr) <= kPlaneZero) dCurr = 0.0L;
          const bool currIn = (dCurr >= 0.0L);
 
          if (prevIn && currIn) {
@@ -660,7 +666,7 @@ DgSphClip::preclipRingToWindow (const DgSphRing& ring,
    if (poly.size() >= 3) {
       // Check if poly collapsed to zero area along a single window edge (e.g.
       // an edge touch with the outer window collar).
-      if (std::fabsl(signedSphericalArea(poly)) > 0.0L) {
+      if (fabsl(signedSphericalArea(poly)) > 0.0L) {
          outClipped = std::move(poly);
          return;
       }

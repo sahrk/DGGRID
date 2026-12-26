@@ -44,26 +44,17 @@ DgZOrderRF::DgZOrderRF (const DgHierNdxSystemRFBase& sysIn, int resIn, const std
 const char*
 DgZOrderRF::str2add (DgHierNdxIntCoord* add, const char* str, char delimiter) const
 {
-    char delimStr[2];
-    delimStr[0] = delimiter;
-    delimStr[1] = '\0';
+   dgg::util::Tokenizer tok(str, delimiter);
 
-    char* tmpStr = new char[strlen(str) + 1];
-    strcpy(tmpStr, str);
-    char* tok = strtok(tmpStr, delimStr);
+   uint64_t val = 0;
+   if (!tok.nextHex64(val)) {
+      report("DgZOrderRF::str2add(): invalid ZORDER index", DgBase::Fatal);
+      return nullptr;
+   }
 
-    // convert to a unit64_t
-    uint64_t val = 0;
-    if (!tok || !sscanf(tok, "%" PRIx64, &val))
-       report("DgZOrderRF::str2add(): invalid ZORDER index", DgBase::Fatal);
+   if (add) add->setValue(val);
 
-    if (!add) add = new DgHierNdxIntCoord();
-    add->setValue(val);
-
-    unsigned long offset = strlen(tok) + 1;
-    delete[] tmpStr;
-    if (offset >= strlen(str)) return 0;
-    else return &str[offset];
+   return tok.rest();
 
 } // const char* DgZOrderRF::str2add
 

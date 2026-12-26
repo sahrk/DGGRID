@@ -44,7 +44,7 @@ class DgIVec2D {
                                 long double fraction)
                        { return pt2 * fraction + pt1 * (1 - fraction); }
 
-      static const DgIVec2D& undefDgIVec2D;
+      static const DgIVec2D undefDgIVec2D;
 
       DgIVec2D (long long int i = 0, long long int j = 0)
        : i_(i), j_(j)

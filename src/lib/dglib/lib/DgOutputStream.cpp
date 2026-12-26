@@ -33,7 +33,7 @@ DgOutputStream::DgOutputStream (const std::string& fileName, const std::string& 
                                 DgReportLevel failLevel)
    : DgBase ("DgOutputStream:" + fileName), suffix_ (suffix)
 {
-   if (!open(fileName, DgBase::Silent))
+   if (!openStream(fileName, DgBase::Silent))
    {
       report("DgOutputStream::DgOutputStream() unable to open file " +
              fileName, failLevel);
@@ -56,6 +56,13 @@ DgOutputStream::open (std::string fileName, DgReportLevel failLevel)
 
    if ((rdbuf())->is_open()) close();
 
+   return openStream(fileName, failLevel);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool
+DgOutputStream::openStream (std::string fileName, DgReportLevel failLevel)
+{
    // get all the possible name variations
 
    fileName_

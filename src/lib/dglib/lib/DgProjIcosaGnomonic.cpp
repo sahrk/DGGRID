@@ -26,6 +26,7 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
 #include <climits>
 
@@ -54,12 +55,25 @@ const long double INV_RES0_U_GNOMONIC = 2.61803398874989588842L;
 // measured counter-clockwise from the face's u axis using the face basis; a
 // north/east tangent basis fails when a face centre is at a pole (DGGRID
 // allows any icosahedron orientation).
-void _vec3ToHex2d(const DgProjIcosaGnomonicFaces& faces, const DgDVec3D& p,
-                  int face, long double sqd, DgDVec2D *v) {
+// The face basis: centre c, in-plane unit vector u from the centre toward
+// V0, and w = c x u.
+void _faceBasis(const SphIcosa& si, int t, DgDVec3D& c, DgDVec3D& u,
+                DgDVec3D& w) {
+    c = DgDVec3D::fromGeo(si.triCen[t].pt);
+    const DgDVec3D v0 = DgDVec3D::fromGeo(si.icotri[t][0]);
+
+    // in-plane direction from the face centre to V0
+    u = (v0 - c * v0.dot(c)).normalized();
+    w = c.cross(u);
+}
+
+void _vec3ToHex2dBasis(const DgDVec3D& c, const DgDVec3D& u,
+                       const DgDVec3D& w, const DgDVec3D& p,
+                       long double sqd, DgDVec2D *v) {
     // cos(r) = 1 - 2 * sin^2(r/2) = 1 - 2 * (sqd / 4) = 1 - sqd/2
     // r = 2 asin(sqrt(sqd) / 2) is identical but numerically stable;
     // acos(1 - sqd/2) loses precision near the face centre.
-    long double r = 2.0L * asinl(sqrtl(sqd) / 2.0L);
+    long double r = 2.0L * asinl(std::min(1.0L, sqrtl(sqd) / 2.0L));
 
     if (r < EPSILON) {
         *v = DgDVec2D(0.0L, 0.0L);
@@ -67,9 +81,8 @@ void _vec3ToHex2d(const DgProjIcosaGnomonicFaces& faces, const DgDVec3D& p,
     }
 
     // now have face and r, now find CCW theta from the face's i axis
-    const DgDVec3D& c = faces.cen[face];
     const DgDVec3D q = p - c * p.dot(c);
-    long double theta = atan2l(q.dot(faces.wax[face]), q.dot(faces.uax[face]));
+    long double theta = atan2l(q.dot(w), q.dot(u));
 
     // perform gnomonic scaling of r
     r = tanl(r);
@@ -81,6 +94,12 @@ void _vec3ToHex2d(const DgProjIcosaGnomonicFaces& faces, const DgDVec3D& p,
 
     // convert to local x,y
     *v = DgDVec2D(r * cosl(theta), r * sinl(theta));
+}
+
+void _vec3ToHex2d(const DgProjIcosaGnomonicFaces& faces, const DgDVec3D& p,
+                  int face, long double sqd, DgDVec2D *v) {
+    _vec3ToHex2dBasis(faces.cen[face], faces.uax[face], faces.wax[face],
+                      p, sqd, v);
 }
 
 /**
@@ -120,14 +139,8 @@ DgDVec3D _hex2dToVec3(const DgProjIcosaGnomonicFaces& faces, const DgDVec2D& v,
 ////////////////////////////////////////////////////////////////////////////////
 DgProjIcosaGnomonicFaces::DgProjIcosaGnomonicFaces (const SphIcosa& si)
 {
-   for (int t = 0; t < 20; t++) {
-      cen[t] = DgDVec3D::fromGeo(si.triCen[t].pt);
-      const DgDVec3D v0 = DgDVec3D::fromGeo(si.icotri[t][0]);
-
-      // in-plane direction from the face centre to V0
-      uax[t] = (v0 - cen[t] * v0.dot(cen[t])).normalized();
-      wax[t] = cen[t].cross(uax[t]);
-   }
+   for (int t = 0; t < 20; t++)
+      _faceBasis(si, t, cen[t], uax[t], wax[t]);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -140,6 +153,24 @@ DgProjIcosaGnomonic::projTriToHex2d0 (const DgDVec2D& p)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+bool
+DgProjIcosaGnomonic::forwardOnFace (const SphIcosa& si, int face,
+                                    const DgDVec3D& p, DgDVec2D& out)
+{
+   if (face < 0 || face > 19) return false;
+
+   DgDVec3D c, u, w;
+   _faceBasis(si, face, c, u, w);
+
+   const DgDVec3D dv = c - p;
+   DgDVec2D hex;
+   _vec3ToHex2dBasis(c, u, w, p, dv.dot(dv), &hex);
+
+   out = hex2d0ToProjTri(hex);
+   return std::isfinite(out.x()) && std::isfinite(out.y());
+}
+
+////////////////////////////////////////////////////////////////////////////////
 DgDVec2D
 DgProjIcosaGnomonic::hex2d0ToProjTri (const DgDVec2D& h)
 {
@@ -149,32 +180,13 @@ DgProjIcosaGnomonic::hex2d0ToProjTri (const DgDVec2D& h)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-DgProjIcosaGnomonicInv::DgProjIcosaGnomonicInv (
-                       const DgRF<DgProjTriCoord, long double>& from,
-                       const DgRF<DgGeoCoord, long double>& to)
-         : DgConverter<DgProjTriCoord, long double, DgGeoCoord, long double>(from, to),
-           pProjTriRF_ (0)
-{
-   pProjTriRF_ = dynamic_cast<const DgProjTriRF*>(&fromFrame());
-
-   if (!pProjTriRF_)
-   {
-      report("DgProjIcosaGnomonicInv::DgProjIcosaGnomonicInv(): "
-        " fromFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-   faces_ = DgProjIcosaGnomonicFaces(projTriRF().sphIcosa().sphIcosa());
-
-} // DgProjIcosaGnomonicInv::DgProjIcosaGnomonicInv
-
-////////////////////////////////////////////////////////////////////////////////
 DgGeoCoord
-DgProjIcosaGnomonicInv::convertTypedAddress (const DgProjTriCoord& addIn) const
+DgProjIcosaGnomonicKernel::inverse (const DgProjTriCoord& addIn) const
 {
    if (addIn.triNum() < 0 || addIn.triNum() > 19)
    {
-      report("DgProjIcosaGnomonicInv::convertTypedAddress(): invalid triangle " +
-             std::string(addIn), DgBase::Fatal);
+      ::report("DgProjIcosaGnomonicInv::convertTypedAddress(): invalid triangle " +
+               std::string(addIn), DgBase::Fatal);
    }
 
    // the gnomonic inverse is defined on the whole plane, so a point outside
@@ -183,46 +195,25 @@ DgProjIcosaGnomonicInv::convertTypedAddress (const DgProjTriCoord& addIn) const
    const DgDVec3D p = _hex2dToVec3(faces_,
          DgProjIcosaGnomonic::projTriToHex2d0(addIn.coord()), addIn.triNum());
 
-   DgGeoCoord geoPt(p.lon(), p.lat());
-   geoPt.normalize();
+   return DgGeoCoord(p.lon(), p.lat());
 
-   return geoPt;
-
-} // DgGeoCoord DgProjIcosaGnomonicInv::convertTypedAddress
-
-////////////////////////////////////////////////////////////////////////////////
-DgProjIcosaGnomonicFwd::DgProjIcosaGnomonicFwd (
-                    const DgRF<DgGeoCoord, long double>& from,
-                    const DgRF<DgProjTriCoord, long double>& to)
-         : DgConverter<DgGeoCoord, long double, DgProjTriCoord, long double>(from, to)
-{
-   pProjTriRF_= dynamic_cast<const DgProjTriRF*>(&toFrame());
-
-   if (!pProjTriRF_)
-   {
-      report("DgProjIcosaGnomonicFwd::DgProjIcosaGnomonicFwd(): "
-        " toFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-   faces_ = DgProjIcosaGnomonicFaces(projTriRF().sphIcosa().sphIcosa());
-
-} // DgProjIcosaGnomonicFwd::DgProjIcosaGnomonicFwd
+} // DgGeoCoord DgProjIcosaGnomonicKernel::inverse
 
 ////////////////////////////////////////////////////////////////////////////////
 DgProjTriCoord
-DgProjIcosaGnomonicFwd::convertTypedAddress (const DgGeoCoord& addIn) const
+DgProjIcosaGnomonicKernel::forward (const DgGeoCoord& addIn) const
 {
    const DgDVec3D p = DgDVec3D::fromLatLon(addIn.lat(), addIn.lon());
 
    long double sqd;
-   const int face = projTriRF().sphIcosa().whichIcosaTri(p, &sqd);
+   const int face = projTriRF_->sphIcosa().whichIcosaTri(p, &sqd);
 
    DgDVec2D hex;
    _vec3ToHex2d(faces_, p, face, sqd, &hex);
 
    return DgProjTriCoord(face, DgProjIcosaGnomonic::hex2d0ToProjTri(hex));
 
-} // DgProjTriCoord DgProjIcosaGnomonicFwd::convertTypedAddress
+} // DgProjTriCoord DgProjIcosaGnomonicKernel::forward
 
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////

@@ -70,6 +70,8 @@ class DgInShapefile : public DgInLocFile {
 
    protected:
 
+      bool openShp (const std::string* fileNameIn, DgReportLevel failLevelIn);
+
       const DgEllipsoidRF& geoRF_;
 
       virtual void getNextEntity (void);

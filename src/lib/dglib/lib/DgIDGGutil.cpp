@@ -204,30 +204,21 @@ const DgVertTriVals DgVertex2DDRF::triTable_[20] = {
 const char*
 DgQ2DDRF::str2add (DgQ2DDCoord* add, const char* str, char delimiter) const
 {
-   if (!add) add = new DgQ2DDCoord();
-
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
-
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
+   dgg::util::Tokenizer tok(str, delimiter);
 
    // get the quadNum
-
-   char* tok = strtok(tmpStr, delimStr);
    int q = -1;
-   if (!tok || sscanf(tok, "%d", &q) != 1)
+   if (!tok.nextInt(q))
    {
-      ::report("DgQ2DDRF::fromString() invalid value in string " + ((tok) ? std::string(tok) : std::string("\"\"")),
-               DgBase::Fatal);
+      ::report("DgQ2DDRF::fromString() invalid value in string " +
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
-   const char* tmp = &(str[strlen(tok) + 1]);
    DgDVec2D vec;
-   tmp = vec.fromString(tmp, delimiter);
+   const char* tmp = vec.fromString(tok.rest(), delimiter);
 
-   *add = DgQ2DDCoord(q, vec);
+   if (add) *add = DgQ2DDCoord(q, vec);
 
    return tmp;
 
@@ -237,56 +228,51 @@ DgQ2DDRF::str2add (DgQ2DDCoord* add, const char* str, char delimiter) const
 const char*
 DgVertex2DDRF::str2add (DgVertex2DDCoord* add, const char* str, char delimiter)                                                                           const
 {
-   if (!add) add = new DgVertex2DDCoord();
-
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
-
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
+   dgg::util::Tokenizer tok(str, delimiter);
 
    // get the vertNum
-
-   char* tok = strtok(tmpStr, delimStr);
    int vNum = -1;
-   if (!tok || sscanf(tok, "%d", &vNum) != 1)
+   if (!tok.nextInt(vNum))
    {
       ::report("DgVertex2DDCoord::fromString() invalid value in string " +
-               ((tok) ? std::string(tok) : std::string("\"\"")), DgBase::Fatal);
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
    // get the triNum
-
-   tok = strtok(NULL, delimStr);
    int tNum = -1;
-   if (!tok || sscanf(tok, "%d", &tNum) != 1)
+   if (!tok.nextInt(tNum))
    {
       ::report("DgVertex2DDCoord::fromString() invalid value in string " +
-               ((tok) ? std::string(tok) : std::string("\"\"")), DgBase::Fatal);
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
    // get the keeper
+   std::string keepStr;
+   if (!tok.nextToken(keepStr))
+   {
+      ::report("DgVertex2DDCoord::fromString() missing keep/nokeep in string " +
+               std::string(str ? str : ""), DgBase::Fatal);
+      return nullptr;
+   }
 
-   tok = strtok(NULL, delimStr);
-
-   bool keep = true;;
-
-   if (strcmp(tok, "keep") == 0)
+   bool keep = true;
+   if (keepStr == "keep")
       keep = true;
-   else if (strcmp(tok, "nokeep") == 0)
+   else if (keepStr == "nokeep")
       keep = false;
    else
    {
       ::report("DgVertex2DDCoord::fromString() invalid value in string " +
-               std::string(tok), DgBase::Fatal);
+               keepStr, DgBase::Fatal);
+      return nullptr;
    }
 
-   const char* tmp = &(str[(tok - tmpStr) + strlen(tok) + 1]);
    DgDVec2D vec;
-   tmp = vec.fromString(tmp, delimiter);
+   const char* tmp = vec.fromString(tok.rest(), delimiter);
 
-   *add = DgVertex2DDCoord(keep, vNum, tNum, vec);
+   if (add) *add = DgVertex2DDCoord(keep, vNum, tNum, vec);
 
    return tmp;
 

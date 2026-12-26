@@ -115,10 +115,10 @@ DgCell::fromString (const char* str, char delimiter)
    const char* tmp = tloc.fromString(str, delimiter);
    setNode(tloc);
 
-   if (*tmp == delimiter) tmp++;
+   if (tmp && *tmp == delimiter) tmp++;
 
    DgPolygon* reg = new DgPolygon(rf());
-   tmp = reg->fromString(tmp, delimiter);
+   tmp = reg->fromString(tmp ? tmp : "", delimiter);
    setRegion(reg);
 
    return tmp;

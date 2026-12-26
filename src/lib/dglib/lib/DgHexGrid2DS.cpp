@@ -267,13 +267,13 @@ DgHexGrid2DS::setAddParents (const DgResAdd<DgIVec2D>& add,
          DgDVec2D pt2 = *(grids()[add.res()]->backFrame().getAddress(
                                               verts[(i + 1) % verts.size()]));
 
-         DgLocation* tmpLoc =
+         DgLocation* midLoc =
             grids()[add.res()]->backFrame().makeLocation(
                                               DgDVec2D::midPoint(pt1, pt2));
 
-         midPts.push_back(*tmpLoc);
+         midPts.push_back(*midLoc);
 
-         delete tmpLoc;
+         delete midLoc;
       }
 
       grids()[add.res() - 1]->convert(midPts);
@@ -360,13 +360,13 @@ DgHexGrid2DS::setAddBoundaryChildren (const DgResAdd<DgIVec2D>& add,
          DgDVec2D pt2 = *(grids()[add.res()]->backFrame().getAddress(
                                               verts[(i + 1) % verts.size()]));
 
-         DgLocation* tmpLoc =
+         DgLocation* midLoc =
             grids()[add.res()]->backFrame().makeLocation(
                                               DgDVec2D::midPoint(pt1, pt2));
 
-         midPts.push_back(*tmpLoc);
+         midPts.push_back(*midLoc);
 
-         delete tmpLoc;
+         delete midLoc;
       }
 
       grids()[add.res() + 1]->convert(midPts);

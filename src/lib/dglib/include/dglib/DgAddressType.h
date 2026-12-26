@@ -30,24 +30,22 @@
 
 namespace dgg { namespace addtype {
 
-using namespace dgg::util;
-
 enum DgAddressType { Geo, Plane, ProjTri, Q2DD, Q2DI, SeqNum, Vertex2DD, HierNdx,
     InvalidAddressType
 };
 
-static const std::string addTypeStrings[] = { "GEO", "PLANE", "PROJTRI", "Q2DD",
+constexpr const char* const addTypeStrings[] = { "GEO", "PLANE", "PROJTRI", "Q2DD",
     "Q2DI", "SEQNUM", "VERTEX2DD", "HIERNDX",
     "NONE"
 };
 
 enum DgHierNdxSysType { Z7, ZOrder, Z3, H3, Quadtree, InvalidHierNdxSysType };
-static const std::string hierNdxSysTypeStrings[] = {
+constexpr const char* const hierNdxSysTypeStrings[] = {
     "Z7", "ZORDER", "Z3", "H3", "QUADTREE", "NONE"
 };
 
 enum DgHierNdxFormType { Int64, DigitString, InvalidHierNdxFormType };
-static const std::string hierNdxFormTypeStrings[] = {
+constexpr const char* const hierNdxFormTypeStrings[] = {
     "INT64", "DIGIT_STRING", "NONE"
 };
 
@@ -55,7 +53,7 @@ static const std::string hierNdxFormTypeStrings[] = {
 inline std::vector<std::string> addressTypeChoices()
 {
     std::vector<std::string> v;
-    for (int i = 0; addTypeStrings[i] != "NONE"; ++i)
+    for (int i = 0; i < InvalidAddressType; ++i)
         v.push_back(addTypeStrings[i]);
     return v;
 }
@@ -64,7 +62,7 @@ inline std::vector<std::string> addressTypeChoices()
 inline std::vector<std::string> inputAddressTypeChoices()
 {
     std::vector<std::string> v;
-    for (int i = 0; addTypeStrings[i] != "NONE"; ++i)
+    for (int i = 0; i < InvalidAddressType; ++i)
         if (i != Plane)
             v.push_back(addTypeStrings[i]);
     return v;
@@ -74,7 +72,7 @@ inline std::vector<std::string> inputAddressTypeChoices()
 inline std::vector<std::string> hierNdxSysTypeChoices()
 {
     std::vector<std::string> v;
-    for (int i = 0; hierNdxSysTypeStrings[i] != "NONE"; ++i)
+    for (int i = 0; i < InvalidHierNdxSysType; ++i)
         v.push_back(hierNdxSysTypeStrings[i]);
     return v;
 }
@@ -83,7 +81,7 @@ inline std::vector<std::string> hierNdxSysTypeChoices()
 inline std::vector<std::string> hierNdxFormTypeChoices()
 {
     std::vector<std::string> v;
-    for (int i = 0; hierNdxFormTypeStrings[i] != "NONE"; ++i)
+    for (int i = 0; i < InvalidHierNdxFormType; ++i)
         v.push_back(hierNdxFormTypeStrings[i]);
     return v;
 }

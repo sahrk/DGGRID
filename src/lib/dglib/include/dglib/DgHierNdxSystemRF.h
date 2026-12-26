@@ -63,8 +63,8 @@ template <class TINT, class TSTR> class DgHierNdxSystemRF :
          curRes_.dgg_ = &dggs().idggBase(resIn);
          curRes_.intRF_ = new TINT(*this, resIn, name() + "IntRF"); // use default name
          curRes_.strRF_ = new TSTR(*this, resIn, name() + "StrRF"); // use default name
-         DgHierNdx2WayIntToStringConverter* c2way =
-                               new DgHierNdx2WayIntToStringConverter(*this);
+         // the two converters are owned by the network; the wrapper is a temporary
+         DgHierNdx2WayIntToStringConverter c2way(*this);
          (void) c2way;
       }
 };

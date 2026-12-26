@@ -45,7 +45,7 @@ class DgOutShapefile : public DgOutLocFile {
             int precision = 6, bool isPointFile = false,
             int shapefileIdLen = 11, DgReportLevel failLevel = DgBase::Fatal);
 
-      virtual ~DgOutShapefile (void) { if (good()) close(); }
+      virtual ~DgOutShapefile (void) { if (good()) DgOutShapefile::close(); }
 
       int numDigits (void) { return numDigits_; }
 
@@ -56,8 +56,8 @@ class DgOutShapefile : public DgOutLocFile {
 
       virtual void close (void)
       {
-         DBFClose(dbFile_);
-         SHPClose(shpFile_);
+         if (dbFile_) { DBFClose(dbFile_); dbFile_ = NULL; }
+         if (shpFile_) { SHPClose(shpFile_); shpFile_ = NULL; }
       }
 
       bool good (void) { return dbFile_ && shpFile_; }

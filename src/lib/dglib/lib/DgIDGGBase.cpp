@@ -129,37 +129,23 @@ const DgQuadEdgeCells DgIDGGBase::edgeTable_[12] = {
 const char*
 DgIDGGBase::str2add (DgQ2DICoord* add, const char* str, char delimiter) const
 {
-   if (!str || strlen(str) == 0)
+   if (!str || !*str) {
       ::report("DgQ2DIRF::fromString() invalid input ", DgBase::Fatal);
+      return nullptr;
+   }
 
-   if (!add) add = new DgQ2DICoord();
-
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
-
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
+   dgg::util::Tokenizer tok(str, delimiter);
 
    // get the quadNum
-
-   char* tok = strtok(tmpStr, delimStr);
-   if (!tok || strlen(tok) == 0)
-      ::report("DgQ2DIRF::fromString() invalid input ", DgBase::Fatal);
-
    int q = -1;
-   if (!tok || sscanf(tok, "%d", &q) != 1) {
+   if (!tok.nextInt(q)) {
       ::report("DgQ2DIRF::fromString() invalid value in string " +
-               ((tok) ? std::string(tok) : std::string("\"\"")), DgBase::Fatal);
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
-   const char* tmp = strchr(str, delimiter);
-   if (tmp) {
-      do {
-         tmp++;
-      } while (*tmp == delimiter);
-   }
-   if (!tmp || strlen(tmp) == 0) {
+   const char* tmp = tok.restSkipDelims();
+   if (!*tmp) {
       ::report("DgQ2DIRF::fromString() invalid input ", DgBase::Fatal);
       return nullptr;
    }
@@ -167,7 +153,7 @@ DgIDGGBase::str2add (DgQ2DICoord* add, const char* str, char delimiter) const
    DgIVec2D vec;
    tmp = vec.fromString(tmp, delimiter);
 
-   *add = DgQ2DICoord(q, vec);
+   if (add) *add = DgQ2DICoord(q, vec);
 
    return tmp;
 
@@ -182,7 +168,10 @@ DgIDGGBase::DgIDGGBase (const DgIDGGSBase* dggs, const DgGeoSphRF& geoRF,
    : DgDiscTopoRF<DgQ2DICoord, DgGeoCoord, long double>
           (geoRF.network(), geoRF, name, gridTopo, gridMetric),
      dggs_ (dggs), sphIcosa_(0), aperture_(aperture), res_(res),
-     radix_(0), precision_(precision), grid2D_(0), grid2DS_(0), ccFrame_(0),
+     allocRes_(res), isClassI_(true), isClassIII_(false),
+     isAligned_(false), isCongruent_(false), mag_(0), maxD_(0),
+     radix_(0), maxI_(0), maxJ_(0),
+     precision_(precision), grid2D_(0), grid2DS_(0), ccFrame_(0),
      projTriRF_(0), vertexRF_(0), q2ddRF_(0), bndRF_(0), planeRF_(0), seqNumRF_(0)
 {
    //initialize();
@@ -635,22 +624,22 @@ DgIDGGBase::setAddVertices (const DgQ2DICoord& add, DgPolygon& vec,
    {
       // we need to explicitly go to vertexRF to look for non-keepers
       // to clip
-      std::vector<DgAddressBase*>& v = vec.addressVec();
+      std::vector<DgAddressBase*>& vertAdds = vec.addressVec();
       std::vector<DgAddressBase*> newV;
-      for (unsigned long i = 0; i < v.size(); i++) {
+      for (unsigned long i = 0; i < vertAdds.size(); i++) {
          DgAddress<DgVertex2DDCoord>* fullAdd =
-                   dynamic_cast< DgAddress<DgVertex2DDCoord>* >(v[i]);
-         DgVertex2DDCoord& add = fullAdd->address();
-         if (add.keep()) {
-            newV.push_back(v[i]);
+                   dynamic_cast< DgAddress<DgVertex2DDCoord>* >(vertAdds[i]);
+         DgVertex2DDCoord& vAdd = fullAdd->address();
+         if (vAdd.keep()) {
+            newV.push_back(vertAdds[i]);
          } else {
-            delete v[i];
+            delete vertAdds[i];
          }
       }
 
-      v.resize(0);
+      vertAdds.resize(0);
       for (unsigned long i = 0; i < newV.size(); i++) {
-         v.push_back(newV[i]);
+         vertAdds.push_back(newV[i]);
       }
    }
 
@@ -693,10 +682,10 @@ DgIDGGBase::setAddNeighbors (const DgQ2DICoord& add,
       bool keeper = true;
       if (!isCongruent() && add.coord() == DgIVec2D(0, 0))
       {
-         for (int i = 0; i < ngh2dNoDup.size(); i++)
+         for (int k = 0; k < ngh2dNoDup.size(); k++)
          {
-            const DgQ2DICoord& veci = *this->getAddress(ngh2dNoDup[i]);
-//cout << "   " << i << " " << veci << " -> " << (c2di == veci) <<  std::endl;
+            const DgQ2DICoord& veci = *this->getAddress(ngh2dNoDup[k]);
+//cout << "   " << k << " " << veci << " -> " << (c2di == veci) <<  std::endl;
             if (c2di == veci)
             {
                keeper = false;
@@ -750,10 +739,10 @@ DgIDGGBase::setAddNeighborsBdry2 (const DgQ2DICoord& add,
       bool keeper = true;
       if (!isCongruent() && add.coord() == DgIVec2D(0, 0))
       {
-         for (int i = 0; i < ngh2dNoDup.size(); i++)
+         for (int k = 0; k < ngh2dNoDup.size(); k++)
          {
-            const DgQ2DICoord& veci = *this->getAddress(ngh2dNoDup[i]);
-//cout << "   " << i << " " << veci << " -> " << (c2di == veci) <<  std::endl;
+            const DgQ2DICoord& veci = *this->getAddress(ngh2dNoDup[k]);
+//cout << "   " << k << " " << veci << " -> " << (c2di == veci) <<  std::endl;
             if (c2di == veci)
             {
                keeper = false;

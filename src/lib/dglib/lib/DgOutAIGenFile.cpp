@@ -44,7 +44,7 @@ DgOutAIGenFile::DgOutAIGenFile (const DgRFBase& rfIn, const std::string& fileNam
       DgOutputStream::report("DgOutAIGenFile::DgOutAIGenFile(): RF " + rfIn.name() +
              " must override the vecAddress() method", DgBase::Fatal);
 
-   setFormatStr();
+   DgOutAIGenFile::setFormatStr();
 
 } // DgOutAIGenFile::DgOutAIGenFile
 

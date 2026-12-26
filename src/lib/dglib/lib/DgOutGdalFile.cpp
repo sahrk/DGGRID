@@ -61,7 +61,7 @@ DgOutGdalFile::DgOutGdalFile (const DgGeoDegRF& rf,
 ////////////////////////////////////////////////////////////////////////////////
 DgOutGdalFile::~DgOutGdalFile()
 {
-   close();
+   DgOutGdalFile::close();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -78,13 +78,15 @@ DgOutGdalFile::init (bool outputPoint, bool outputRegion,
    if (_driver == NULL)
         ::report( _gdalDriver + " driver not available.",  DgBase::Fatal);
 
+   // overwrite any existing output, as the other output file types do
+   GDALDriver::QuietDelete(fileNameOnly_.c_str());
+
    _dataset = _driver->Create(fileNameOnly_.c_str(), 0, 0, 0, GDT_Unknown, NULL );
    if (_dataset == NULL)
       ::report( "Creation of output file '" + fileNameOnly_ + "' failed.",
           DgBase::Fatal );
 
-   delete _oLayer;
-   _oLayer = NULL;
+   _oLayer = NULL; // layers are owned by the dataset
 
    // create the layer that we will be using
    OGRwkbGeometryType geomType = wkbUnknown;
@@ -134,6 +136,14 @@ DgOutGdalFile::init (bool outputPoint, bool outputRegion,
    if (layerSRS)
       layerSRS->SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 #endif
+   // a directory dataset (e.g. ESRI Shapefile without a .shp extension) is not
+   // removed by QuietDelete; drop any existing layer with this name instead
+   for (int iLayer = _dataset->GetLayerCount() - 1; iLayer >= 0; iLayer--) {
+      OGRLayer* existing = _dataset->GetLayer(iLayer);
+      if (existing && EQUAL(existing->GetName(), baseName.c_str()))
+         _dataset->DeleteLayer(iLayer);
+   }
+
    _oLayer = _dataset->CreateLayer(baseName.c_str(), layerSRS, geomType, NULL );
    if (_oLayer == NULL)
       ::report( "Layer creation failed.", DgBase::Fatal );
@@ -247,7 +257,7 @@ DgOutGdalFile::createAddressesProperty (OGRFeature* feature,
 
    // cleanup
    for (int i = 0; i < n; i++)
-      delete strArr[i];
+      delete [] strArr[i];
    delete [] strArr;
 }
 

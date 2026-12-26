@@ -79,7 +79,7 @@ DgGeoSphRF::lonWrap (DgPolygon& p, DgLonWrapMode wrapMode)
 
    std::vector<DgAddressBase*>& v = p.addressVec();
 
-   // first determine the range of longitude values
+   // first determine the range of longitude values (outer ring and holes)
    long double minLon = 360.0L;
    long double maxLon = -360.0L;
    for (unsigned long i = 0; i < v.size(); i++)
@@ -87,6 +87,16 @@ DgGeoSphRF::lonWrap (DgPolygon& p, DgLonWrapMode wrapMode)
       DgGeoCoord g = dynamic_cast< DgAddress<DgGeoCoord>& >(*v[i]).address();
       if (g.lonDegs() < minLon) minLon = g.lonDegs();
       if (g.lonDegs() > maxLon) maxLon = g.lonDegs();
+   }
+   for (unsigned long h = 0; h < p.holes().size(); h++)
+   {
+      const std::vector<DgAddressBase*>& hv = p.holes()[h]->addressVec();
+      for (unsigned long i = 0; i < hv.size(); i++)
+      {
+         DgGeoCoord g = dynamic_cast< DgAddress<DgGeoCoord>& >(*hv[i]).address();
+         if (g.lonDegs() < minLon) minLon = g.lonDegs();
+         if (g.lonDegs() > maxLon) maxLon = g.lonDegs();
+      }
    }
 
    // check for wrap
@@ -106,6 +116,20 @@ DgGeoSphRF::lonWrap (DgPolygon& p, DgLonWrapMode wrapMode)
 
       // add the unwrapped point
       v2.push_back(new DgAddress<DgGeoCoord>(g));
+   }
+
+   // apply the same per-vertex unwrap to each hole so holes stay in the
+   // outer ring's longitude frame
+   for (unsigned long h = 0; h < p.holes().size(); h++) {
+      DgPolygon* unwrappedHole = new DgPolygon(*gs);
+      const std::vector<DgAddressBase*>& hv = p.holes()[h]->addressVec();
+      std::vector<DgAddressBase*>& hv2 = unwrappedHole->addressVec();
+      for (unsigned long i = 0; i < hv.size(); i++) {
+         DgGeoCoord g = dynamic_cast< DgAddress<DgGeoCoord>& >(*hv[i]).address();
+         if (lonWrap(g, wrapMode)) wrapped = true;
+         hv2.push_back(new DgAddress<DgGeoCoord>(g));
+      }
+      unwrappedVerts.addHole(unwrappedHole);
    }
 
    // now replace the original polygon with the unwrapped version

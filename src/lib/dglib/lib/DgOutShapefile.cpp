@@ -48,7 +48,7 @@ DgOutShapefile::DgOutShapefile (const DgGeoDegRF& rfIn,
       report("DgOutShapefile::DgOutShapefile(): RF " + rfIn.name() +
              " must override the vecAddress() method", DgBase::Fatal);
 
-   if (!open(fileNameIn, failLevelIn))
+   if (!DgOutShapefile::open(fileNameIn, failLevelIn))
       report("DgOutShapefile::DgOutShapefile() unable to open file " +
              fileNameIn, failLevelIn);
 

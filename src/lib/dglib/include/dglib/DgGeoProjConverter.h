@@ -31,7 +31,7 @@
 #include <dglib/DgDVec2D.h>
 #include <dglib/DgGeoProjRF.h>
 
-#define EPS 1.0e-12L
+namespace dgg { constexpr long double EPS = 1.0e-12L; }
 
 ////////////////////////////////////////////////////////////////////////////////
 class DgGeoProjConverter :
@@ -75,12 +75,12 @@ class DgGeoProjConverter :
 
            // check for forward and latitude or longitude overange
 
-           if ((t = fabsl(lp.lat())-M_PI_2) > EPS || fabsl(lp.lon()) > 10.0L) {
+           if ((t = fabsl(lp.lat())-M_PI_2) > dgg::EPS || fabsl(lp.lon()) > 10.0L) {
                 xy = DgDVec2D::undefDgDVec2D;
                 report("DgGeoProjConverter::convertTypedAddress(): "
                    " lat or lon out of range", DgBase::Fatal);
            } else { /* proceed with projection */
-              if (fabsl(t) <= EPS)
+              if (fabsl(t) <= dgg::EPS)
                  lp.setLat(lp.lat() < 0.0L ? -M_PI_2 : M_PI_2);
               else if (p.geoc())
                  lp.setLat(atanl(e.rone_es() * tanl(lp.lat())));
@@ -183,7 +183,7 @@ class DgGeoInvProjConverter :
                  lp.setLon(lp.lon() - M_2PI);
            }
 
-           if (p.geoc() && fabsl(fabsl(lp.lat())-M_PI_2) > EPS)
+           if (p.geoc() && fabsl(fabsl(lp.lat())-M_PI_2) > dgg::EPS)
               lp.setLat(atanl(e.one_es() * tanl(lp.lat())));
 
            lp.normalize();

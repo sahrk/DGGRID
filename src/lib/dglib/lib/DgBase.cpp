@@ -40,11 +40,14 @@ void report (const std::string& message, DgBase::DgReportLevel level)
 // followed by a newline and flush. If level is Warning, "WARNING" is
 // printed to stderr followed by the message, newline, and flush. If level
 // is Fatal, "FATAL ERROR" is printed to stderr, followed by the message,
-// newline, and flush, and then the program is exited.
+// newline, and flush, and then the program is exited (in the R build,
+// DGGRIDR, a DgException is thrown instead). Fatal is never suppressed by
+// the minimum report level.
 //
 ////////////////////////////////////////////////////////////////////////////////
 {
-   if (level < DgBase::minReportLevel()) return;
+   // Fatal is never suppressed
+   if (level != DgBase::Fatal && level < DgBase::minReportLevel()) return;
 
    switch (level)
    {
@@ -71,9 +74,12 @@ void report (const std::string& message, DgBase::DgReportLevel level)
 
          dgcout.flush();  // in case stdout and stderr go to the same place
          dgcerr << "FATAL ERROR: " << message << std::endl;
-#ifndef DGGRIDR
+#ifdef DGGRIDR
+         throw DgException(message);
+#else
          exit(1);
 #endif
+         break;
 
       case DgBase::Silent:
 

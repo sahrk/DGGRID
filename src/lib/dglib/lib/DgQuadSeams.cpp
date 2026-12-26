@@ -281,7 +281,7 @@ DgQuadSeams::build (const DgSphIcosa& sphIcosa)
          report("DgQuadSeams::build(): inconsistent triangle winding in quad " +
                 std::to_string(q), DgBase::Fatal);
       }
-      qi.signedSphericalArea = std::fabsl(area0 + area1);
+      qi.signedSphericalArea = fabsl(area0 + area1);
 
       // Populate edges.
       for (int e = 0; e < 4; ++e) {
@@ -448,46 +448,24 @@ DgQuadSeams::forwardOnSingleFace (const DgIDGGBase& dgg,
    DgSphIcosa& sphIcosa = dgg.projTriRF().sphIcosa();
    const std::string& ptype = dgg.projType();
 
+   // each projection's own single-face forward kernel
    if (ptype == "ISEA") {
-      const GeoCoord ll = p.toGeo();
-      const Vec2D xy = sllxy(ll, sphIcosa.sphIcosa(), face);
+      Vec2D xy;
+      if (!sllxyOnFace(p.toGeo(), sphIcosa.sphIcosa(), face, xy))
+         return false;
       outProjTri = DgDVec2D(xy.x, xy.y);
       return std::isfinite(outProjTri.x()) && std::isfinite(outProjTri.y());
    }
    if (ptype == "FULLER") {
-      static const long double edgeScale = M_ATAN2;
-      static const long double originXOff = M_ATAN2_2;
-      static const long double originYOff = 0.3196063051256835802821381404218L;
-      const SphIcosa& si = sphIcosa.sphIcosa();
-      long double v1[3] = { si.icotri[face][0].lon, si.icotri[face][0].lat, M_ZERO };
-      long double v2[3] = { si.icotri[face][1].lon, si.icotri[face][1].lat, M_ZERO };
-      long double v3[3] = { si.icotri[face][2].lon, si.icotri[face][2].lat, M_ZERO };
-      const Vec2D raw = fullerFwdOneTri(p.toGeo(), M_ONE, v1, v2, v3);
-      outProjTri = DgDVec2D((raw.x + originXOff) / edgeScale,
-                            (raw.y + originYOff) / edgeScale);
-      return std::isfinite(outProjTri.x()) && std::isfinite(outProjTri.y());
+      Vec2D xy;
+      if (!fullerFwdOnFace(p.toGeo(), sphIcosa.sphIcosa(), face, xy))
+         return false;
+      outProjTri = DgDVec2D(xy.x, xy.y);
+      return true;
    }
-   if (ptype == "GNOMONIC") {
-      static const long double kEps = 0.0000000000000001L;
-      static const long double kInvRes0UGnomonic = 2.61803398874989588842L;
-      const SphIcosa& si = sphIcosa.sphIcosa();
-      const DgDVec3D c = DgDVec3D::fromGeo(si.triCen[face].pt);
-      const DgDVec3D v0 = DgDVec3D::fromGeo(si.icotri[face][0]);
-      const DgDVec3D u = (v0 - c * v0.dot(c)).normalized();
-      const DgDVec3D w = c.cross(u);
-      const DgDVec3D dv = c - p;
-      const long double sqd = dv.dot(dv);
-      long double r = 2.0L * asinl(std::min(1.0L, sqrtl(sqd) / 2.0L));
-      DgDVec2D hex(0.0L, 0.0L);
-      if (r >= kEps) {
-         const DgDVec3D q = p - c * p.dot(c);
-         const long double theta = atan2l(q.dot(w), q.dot(u));
-         r = tanl(r) * kInvRes0UGnomonic;
-         hex = DgDVec2D(r * cosl(theta), r * sinl(theta));
-      }
-      outProjTri = DgProjIcosaGnomonic::hex2d0ToProjTri(hex);
-      return std::isfinite(outProjTri.x()) && std::isfinite(outProjTri.y());
-   }
+   if (ptype == "GNOMONIC")
+      return DgProjIcosaGnomonic::forwardOnFace(sphIcosa.sphIcosa(), face, p,
+                                                outProjTri);
    if (ptype == "IVEA") {
       const DgIcosaSliceDice& sd =
             sphIcosa.sliceDice(DgIcosaSliceDice::RadialVertex::Vertex);

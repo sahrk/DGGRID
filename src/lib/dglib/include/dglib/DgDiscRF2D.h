@@ -62,8 +62,10 @@ class DgDiscRF2D : public DgDiscTopoRF<DgIVec2D, DgDVec2D, long double> {
 
       virtual const char* str2add (DgIVec2D* add, const char* str,
                                    char delimiter) const
-                  {    if (!add) add = new DgIVec2D();
-                       return add->fromString(str, delimiter); }
+                  {    DgIVec2D tmp;
+                       const char* rest = tmp.fromString(str, delimiter);
+                       if (add) *add = tmp;
+                       return rest; }
 
       virtual const DgIVec2D& undefAddress (void) const
                             { return DgIVec2D::undefDgIVec2D; }

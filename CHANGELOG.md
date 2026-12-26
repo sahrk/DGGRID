@@ -3,6 +3,24 @@ All notable changes to this project will be documented in this file.
 
 All changes are by Kevin Sahr, unless otherwise noted.
 
+## [9.41] - 2026-12-25
+### Added
+- added page listing software built on DGGRID (thanks @Khansuhai)
+### Fixed
+- ISEA and FULLER inverse precision near poles and face centres
+- last input record dropped when a file has no trailing newline
+- space handling on input
+- GCC < 14 build failure from std::fabsl
+- undefined isClassIII on diamond and triangle grids
+- invalid command-line flags ignored with exit status 0
+- ZORDER accepted for triangle grids
+- Z7, Z3 and ZORDER indexes not validated
+- GDAL output failed when the dataset already existed
+- empty clip region printed nan% acceptance
+- whole-earth point binning with no memory check
+- fatal reports suppressed by the minimum report level
+- memory leaks in address parsers, string fields and point binning
+
 ## [9.4] - 2026-12-01
 ### Fixed
 -  numerical issues in polygon clipping at high resolutions along the quad edges

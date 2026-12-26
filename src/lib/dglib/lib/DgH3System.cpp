@@ -304,16 +304,13 @@ checkH3 (H3Error err, const std::string& what)
 }
 
 // split off the first token, as DgHierNdxIntRF::str2add does; returns the
-// token and the remainder of the string (null if none)
+// token and the remainder of the string (empty if none)
 const char*
 nextToken (const char* str, char delimiter, std::string& tok)
 {
-   const char* end = str;
-   while (*end && *end != delimiter) end++;
-   tok.assign(str, end - str);
-   if (!*end || !*(end + 1)) return nullptr;
-
-   return end + 1;
+   dgg::util::Tokenizer tz(str, delimiter);
+   tz.nextToken(tok);
+   return tz.rest();
 }
 
 } // anonymous namespace

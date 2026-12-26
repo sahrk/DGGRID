@@ -44,7 +44,7 @@ DgOutPRPtsFile::DgOutPRPtsFile (const DgRFBase& rfIn,
       DgOutputStream::report("DgOutPRPtsFile::DgOutPRPtsFile(): RF " + rfIn.name() +
              " must override the vecAddress() method", DgBase::Fatal);
 
-   setFormatStr();
+   DgOutPRPtsFile::setFormatStr();
 
 } // DgOutPRPtsFile::DgOutPRPtsFile
 

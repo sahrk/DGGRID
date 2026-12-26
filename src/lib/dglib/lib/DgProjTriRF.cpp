@@ -26,6 +26,8 @@
 
 #include <dglib/DgProjTriRF.h>
 
+using dgg::PRECISION;
+
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
 DgSphIcosa::DgSphIcosa (const DgGeoCoord& vert0, long double azimuthDegs)
@@ -62,8 +64,8 @@ std::ostream& operator<< (std::ostream& str, const DgSphIcosa& dgsi)
    str << "{\n";
    for (int i = 0; i < 12; i++)
    {
-      DgGeoCoord tmp(si.icoverts[i]);
-      str << "  " << i << ": " << tmp << std::endl;
+      DgGeoCoord vertCoord(si.icoverts[i]);
+      str << "  " << i << ": " << vertCoord << std::endl;
    }
    str << "}\n";
 
@@ -74,8 +76,8 @@ std::ostream& operator<< (std::ostream& str, const DgSphIcosa& dgsi)
       str << "  " << i;
       for (int j = 0; j < 3; j++)
       {
-         DgGeoCoord tmp(si.icotri[i][j]);
-         str << " " << tmp;
+         DgGeoCoord triCoord(si.icotri[i][j]);
+         str << " " << triCoord;
       }
       str << std::endl;
    }
@@ -342,29 +344,21 @@ const char*
 DgProjTriRF::str2add (DgProjTriCoord* add, const char* str, char delimiter)
                                                                           const
 {
-   if (!add) add = new DgProjTriCoord();
-
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
-
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
+   dgg::util::Tokenizer tok(str, delimiter);
 
    // get the triNum
-   char* tok = strtok(tmpStr, delimStr);
    int t = -1;
-   if (!tok || sscanf(tok, "%d", &t) != 1)
+   if (!tok.nextInt(t))
    {
       ::report("DgProjTriRF::fromString() invalid value in string " +
-               ((tok) ? std::string(tok) : std::string("\"\"")), DgBase::Fatal);
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
    }
 
-   const char* tmp = &(str[strlen(tok) + 1]);
    DgDVec2D vec;
-   tmp = vec.fromString(tmp, delimiter);
+   const char* tmp = vec.fromString(tok.rest(), delimiter);
 
-   *add = DgProjTriCoord(t, vec);
+   if (add) *add = DgProjTriCoord(t, vec);
 
    return tmp;
 

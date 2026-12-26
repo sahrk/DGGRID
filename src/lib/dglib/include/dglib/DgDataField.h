@@ -168,34 +168,27 @@ class DgDataFieldInt64 : public DgDataField<int64_t> {
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-class DgDataFieldString : public DgDataField<char*> {
+#ifdef USE_GDAL
+// OGRFeature::SetField has no std::string overload
+template <> inline void
+DgDataField<std::string>::setField (OGRFeature* feature) const
+   { feature->SetField(name().c_str(), value_.c_str()); }
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
+class DgDataFieldString : public DgDataField<std::string> {
 
    public:
 
-      DgDataFieldString (const std::string& _name, char* _value = nullptr, int _fldWdth = 32)
-         : DgDataField<char*> (_name, FIELD_STRING, _value),
+      DgDataFieldString (const std::string& _name, const std::string& _value = "",
+                         int _fldWdth = 32)
+         : DgDataField<std::string> (_name, FIELD_STRING, _value),
            fldWdth_ (_fldWdth)
       { }
 
-      DgDataFieldString (const std::string& _name, const std::string& _value = "", int _fldWdth = 32)
-         : DgDataField<char*> (_name, FIELD_STRING, nullptr),
-           fldWdth_ (_fldWdth)
-      {
-         char* valStr = new char[_value.length() + 1];
-         strcpy(valStr, _value.c_str());
-         setValue(valStr);
-      }
+      virtual int toDouble (double& val) const { return 1; }
 
-      ~DgDataFieldString (void) { delete value_; }
-
-      virtual int toDouble (double& val) const {
-            //val = value_;
-            return 1;
-         }
-
-      virtual std::string valString (void) const {
-         return std::string(value_);
-      }
+      virtual std::string valString (void) const { return value_; }
 
       int fldWdth_;
 };

@@ -282,9 +282,7 @@ DgInGdalFile::extractDataFields (void)
               default:
               {
                  const char* fldVal = (*oFeature_)[iField].GetAsString();
-                 char* cellVal = new char[strlen(fldVal) + 1];
-                 strcpy(cellVal, fldVal);
-                 fld = new DgDataFieldString(fldName, cellVal);
+                 fld = new DgDataFieldString(fldName, fldVal);
 /*
                  if (oFieldDefn->GetType() != OFTString)
                     dgcerr << "unsupported input field type: " <<

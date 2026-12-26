@@ -103,10 +103,50 @@ DgZ7System::DgZ7System (const DgIDGGSBase& dggsIn, bool extModeIntIn, const std:
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+int
+DgZ7System::validateString (const std::string& value, int res)
+{
+   if (value.size() < 2 || value[0] < '0' || value[0] > '1' ||
+         value[1] < '0' || value[1] > '9' ||
+         (value[0] - '0') * 10 + (value[1] - '0') > 11)
+      ::report("Z7 index must begin with a two-digit base cell number "
+               "00 through 11: " + value, DgBase::Fatal);
+
+   const int bcNum = (value[0] - '0') * 10 + (value[1] - '0');
+
+   if (value.size() != static_cast<std::size_t>(res) + 2)
+      ::report("Z7 index " + value + " must have exactly " +
+               dgg::util::to_string(res) + " digits after the two-digit "
+               "base cell number; got " +
+               dgg::util::to_string((int) value.size() - 2), DgBase::Fatal);
+
+   // pentagon deleted sub-sequence: the first nonzero digit cannot be the
+   // skip digit
+   const char skipDigit = (bcNum < 6) ? '2' : '5';
+   bool firstNonZero = true;
+   for (std::size_t k = 2; k < value.size(); ++k) {
+      const char d = value[k];
+      if (d < '0' || d > '6')
+         ::report("Z7 index " + value + " has an invalid digit; "
+                  "digits must be 0 through 6", DgBase::Fatal);
+      if (firstNonZero && d != '0') {
+         firstNonZero = false;
+         if (d == skipDigit)
+            ::report("Z7 index " + value + " is not a valid cell: its first "
+                     "nonzero digit cannot be " + std::string(1, skipDigit) +
+                     " for base cell " + value.substr(0, 2), DgBase::Fatal);
+      }
+   }
+
+   return bcNum;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 DgHierNdxIntCoord
 DgZ7System::toIntCoord (const DgHierNdxStringCoord& addIn, int gridRes) const
 {
    std::string addstr = addIn.valString();
+   int quadNum = validateString(addstr, gridRes);
     if (addstr.size() - 2 > MAX_Z7_RES) {
      report("DgZ7System::toIntCoord(): "
         " input resolution exceeds max Z7 resolution of 20", DgBase::Fatal);
@@ -114,27 +154,13 @@ DgZ7System::toIntCoord (const DgHierNdxStringCoord& addIn, int gridRes) const
 
    uint64_t z = 0;
 
-   // first get the quad number and add to the val
-   std::string qstr = addstr.substr(0, 2);
-   if (qstr[0] == '0') // leading 0
-      qstr = qstr.substr(1, 1);
-   int quadNum = std::stoi(qstr);
-
-   // KEVIN: check for deleted sub-sequence
-
+   // add the quad number (validated above) to the val
    Z7_SET_QUADNUM(z, quadNum);
 
    int index = 2; // skip the two quad digits
 
-   // the rest is the radix string — length must match grid resolution
+   // the rest is the radix string (length validated above)
    std::string radStr = addstr.substr(index);
-   if ((int) radStr.size() != gridRes) {
-      report("DgZ7System::toIntCoord(): Z7 digit string must have exactly "
-             "gridRes radix digits after the base cell (2 digits); got " +
-             dgg::util::to_string((int) radStr.size()) + " expected " +
-             dgg::util::to_string(gridRes),
-             DgBase::Fatal);
-   }
 
    int r = 1;
    for (const char& digit: radStr) {

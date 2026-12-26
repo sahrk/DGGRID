@@ -51,46 +51,23 @@
 #include <iostream>
 
 ////////////////////////////////////////////////////////////////////////////////
+/// IVEA forward/inverse projection kernel.
+struct DgProjIVEAKernel {
+
+   explicit DgProjIVEAKernel (const DgProjTriRF& projTriRF)
+      : projTriRF_(&projTriRF) {}
+
+   DgProjTriCoord forward (const DgGeoCoord& addIn) const;
+   DgGeoCoord     inverse (const DgProjTriCoord& addIn) const;
+
+   const DgProjTriRF* projTriRF_;
+};
+
 /// IVEA forward: geographic (radians, unit sphere) -> ProjTri (face, x, y).
-class DgProjIVEAFwd : public DgConverter<DgGeoCoord, long double,
-                                        DgProjTriCoord, long double> {
+using DgProjIVEAFwd = DgIcosaProjConverter<DgProjIVEAKernel, true>;
 
-   public:
-
-      DgProjIVEAFwd (const DgRF<DgGeoCoord, long double>& geoRF,
-                       const DgRF<DgProjTriCoord, long double>& projTriRF);
-
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgProjTriCoord convertTypedAddress (const DgGeoCoord& addIn)
-                                                               const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-
-};
-
-////////////////////////////////////////////////////////////////////////////////
 /// IVEA inverse: ProjTri (face, x, y) -> geographic (radians, unit sphere).
-class DgProjIVEAInv : public DgConverter<DgProjTriCoord, long double,
-                                           DgGeoCoord, long double> {
-
-   public:
-
-      DgProjIVEAInv (const DgRF<DgProjTriCoord, long double>& projTriRF,
-                          const DgRF<DgGeoCoord, long double>& geoRF);
-
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgGeoCoord convertTypedAddress (const DgProjTriCoord& addIn)
-                                                                      const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-
-};
+using DgProjIVEAInv = DgIcosaProjConverter<DgProjIVEAKernel, false>;
 
 ////////////////////////////////////////////////////////////////////////////////
 /// The IVEA icosahedral projection (forward and inverse converters).

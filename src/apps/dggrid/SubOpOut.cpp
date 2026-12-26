@@ -709,21 +709,21 @@ SubOpOut::setupOp (void)
       outputTypeParam->setValStr("TEXT");
    }
 
-   getParamValue(pList(), "output_file_type", dataOutType, "NONE");
-   getParamValue(pList(), "cell_output_type", cellOutType, "NONE");
+   getParamValue(pList(), "output_file_type", dataOutType);
+   getParamValue(pList(), "cell_output_type", cellOutType);
 #ifdef USE_GDAL
-   getParamValue(pList(), "cell_output_gdal_format", gdalCellDriver, "NONE");
-   getParamValue(pList(), "collection_output_gdal_format", gdalCollectDriver, "NONE");
+   getParamValue(pList(), "cell_output_gdal_format", gdalCellDriver);
+   getParamValue(pList(), "collection_output_gdal_format", gdalCollectDriver);
 #endif
-   getParamValue(pList(), "point_output_type", pointOutType, "NONE");
+   getParamValue(pList(), "point_output_type", pointOutType);
 #ifdef USE_GDAL
-   getParamValue(pList(), "point_output_gdal_format", gdalPointDriver, "NONE");
+   getParamValue(pList(), "point_output_gdal_format", gdalPointDriver);
 #endif
-   getParamValue(pList(), "randpts_output_type", randPtsOutType, "NONE");
-   getParamValue(pList(), "neighbor_output_type", neighborsOutType, "NONE");
-   getParamValue(pList(), "children_output_type", childrenOutType, "NONE");
-   getParamValue(pList(), "indexing_children_output_type", ndxChildrenOutType, "NONE");
-   getParamValue(pList(), "indexing_parent_output_type", ndxParentOutType, "NONE");
+   getParamValue(pList(), "randpts_output_type", randPtsOutType);
+   getParamValue(pList(), "neighbor_output_type", neighborsOutType);
+   getParamValue(pList(), "children_output_type", childrenOutType);
+   getParamValue(pList(), "indexing_children_output_type", ndxChildrenOutType);
+   getParamValue(pList(), "indexing_parent_output_type", ndxParentOutType);
    getParamValue(pList(), "neighbor_output_file_name", neighborsOutFileNameBase,
                    false);
    getParamValue(pList(), "children_output_file_name", childrenOutFileNameBase,

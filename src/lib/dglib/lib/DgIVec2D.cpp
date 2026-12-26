@@ -23,60 +23,41 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <climits>
-#include <string.h>
 
 #include <dglib/DgBase.h>
 #include <dglib/DgIVec2D.h>
+#include <dglib/DgUtil.h>
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const DgIVec2D& DgIVec2D::undefDgIVec2D = DgIVec2D(INT_MAX, INT_MAX);
+const DgIVec2D DgIVec2D::undefDgIVec2D(INT_MAX, INT_MAX);
 
 ////////////////////////////////////////////////////////////////////////////////
 const char*
 DgIVec2D::fromString (const char* str, char delimiter)
 {
-   char delimStr[2];
-   delimStr[0] = delimiter;
-   delimStr[1] = '\0';
+   dgg::util::Tokenizer tok(str, delimiter);
 
-   char* tmpStr = new char[strlen(str) + 1];
-   strcpy(tmpStr, str);
-
-   // Get i and j:
-   char* tok = nullptr;
-
-   long long int	iIn(0),
-	   		jIn(0);
-
-   try
-    {
-   	tok = strtok(tmpStr, delimStr);
-	if (!tok) throw 0;
-   	iIn = dgg::util::from_string<long long int>(tok);
-	
-   	tok = strtok(NULL, delimStr);
-	if (!tok) throw 0;
-   	jIn = dgg::util::from_string<long long int>(tok);
-    }
-   catch(...)
-    {
-      const std::string value = tok ? std::string(tok) : std::string("\"\"");
-      delete [] tmpStr;
-      ::report("DgIVec2D::fromString() invalid value in string " + value,
-               DgBase::Fatal);
+   long long int iIn = 0;
+   if (!tok.nextLLong(iIn))
+   {
+      ::report("DgIVec2D::fromString() invalid value in string " +
+               tok.lastTokenForMsg(), DgBase::Fatal);
       return nullptr;
-    }
+   }
+
+   long long int jIn = 0;
+   if (!tok.nextLLong(jIn))
+   {
+      ::report("DgIVec2D::fromString() invalid value in string " +
+               tok.lastTokenForMsg(), DgBase::Fatal);
+      return nullptr;
+   }
 
    setI(iIn);
    setJ(jIn);
 
-   unsigned long long int offset = (tok - tmpStr) + strlen(tok) + 1;
-   delete [] tmpStr;
-   if (offset >= strlen(str))
-    return 0;
-
-   return &str[offset];
+   return tok.rest();
 
 } // const char* DgIVec2D::fromString
 

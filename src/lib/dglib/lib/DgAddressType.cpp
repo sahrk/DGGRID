@@ -38,8 +38,13 @@ DgAddressType stringToAddressType (const std::string& str) {
 
 ////////////////////////////////////////////////////////////////////////////////
 const std::string& to_string (DgAddressType t) {
-   if (t <= InvalidAddressType) return addTypeStrings[t];
-   return addTypeStrings[InvalidAddressType];
+   static const std::string strs[] = {
+      addTypeStrings[0], addTypeStrings[1], addTypeStrings[2],
+      addTypeStrings[3], addTypeStrings[4], addTypeStrings[5],
+      addTypeStrings[6], addTypeStrings[7], addTypeStrings[8]
+   };
+   if (t >= 0 && t <= InvalidAddressType) return strs[t];
+   return strs[InvalidAddressType];
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -52,8 +57,15 @@ DgHierNdxSysType stringToHierNdxSysType (const std::string& str) {
 
 ////////////////////////////////////////////////////////////////////////////////
 const std::string& to_string (DgHierNdxSysType t) {
-   if (t <= DgHierNdxSysType::InvalidHierNdxSysType) return hierNdxSysTypeStrings[static_cast<int>(t)];
-   return hierNdxSysTypeStrings[static_cast<int>(DgHierNdxSysType::InvalidHierNdxSysType)];
+   static const std::string strs[] = {
+      hierNdxSysTypeStrings[0], hierNdxSysTypeStrings[1],
+      hierNdxSysTypeStrings[2], hierNdxSysTypeStrings[3],
+      hierNdxSysTypeStrings[4], hierNdxSysTypeStrings[5]
+   };
+   const int idx = static_cast<int>(t);
+   if (idx >= 0 && idx <= static_cast<int>(DgHierNdxSysType::InvalidHierNdxSysType))
+      return strs[idx];
+   return strs[static_cast<int>(DgHierNdxSysType::InvalidHierNdxSysType)];
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -66,8 +78,12 @@ DgHierNdxFormType stringToHierNdxFormType (const std::string& str) {
 
 ////////////////////////////////////////////////////////////////////////////////
 const std::string& to_string (DgHierNdxFormType t) {
-   if (t <= InvalidHierNdxFormType) return hierNdxFormTypeStrings[t];
-   return hierNdxFormTypeStrings[InvalidHierNdxFormType];
+   static const std::string strs[] = {
+      hierNdxFormTypeStrings[0], hierNdxFormTypeStrings[1],
+      hierNdxFormTypeStrings[2]
+   };
+   if (t >= 0 && t <= InvalidHierNdxFormType) return strs[t];
+   return strs[InvalidHierNdxFormType];
 }
 
 }} // namespace dgg::addtype

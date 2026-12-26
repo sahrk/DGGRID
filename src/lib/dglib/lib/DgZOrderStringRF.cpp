@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include <dglib/DgZOrderStringRF.h>
+#include <dglib/DgZOrderSystem.h>
 #include <dglib/DgIVec3D.h>
 #include <dglib/DgRadixString.h>
 
@@ -85,11 +86,9 @@ DgZOrderStringRF::invQuantify (const DgHierNdxStringCoord& addIn) const
 {
     std::string addstr = addIn.valString();
 
-    // first get the quad number
-    std::string qstr = addstr.substr(0, 2);
-    if (qstr[0] == '0') // leading 0
-       qstr = qstr.substr(1, 1);
-    int quadNum = std::stoi(qstr);
+    // validate the index and get the quad number
+    int quadNum = DgZOrderSystem::validateString(addstr, this->res(),
+                     (int) dggs().aperture(), dgg().gridTopo() == Hexagon);
 
     int index = 2; // skip the two quad digits
 

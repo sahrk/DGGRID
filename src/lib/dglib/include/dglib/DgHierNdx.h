@@ -44,6 +44,8 @@ class DgHierNdx {
        : intNdx_ (ndxIn.intNdx()), strNdx_(ndxIn.strNdx()), extModeInt_ (ndxIn.extModeInt())
        { }
 
+      virtual ~DgHierNdx (void) = default;
+
       DgHierNdx (bool extModeIntIn = true);
 
       // either int or string

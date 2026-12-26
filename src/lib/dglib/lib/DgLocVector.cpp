@@ -113,11 +113,11 @@ DgLocVector::fromString (const char* str, char delimiter)
 
    DgLocation tloc(rf());
    const char* tmp = str;
-   while (*tmp)
+   while (tmp && *tmp)
    {
       tmp = tloc.fromString(tmp, delimiter);
       push_back(tloc);
-      if (*tmp == delimiter)
+      if (tmp && *tmp == delimiter)
        tmp++;
    }
 

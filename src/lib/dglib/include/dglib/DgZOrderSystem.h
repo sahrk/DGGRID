@@ -39,6 +39,15 @@ class DgZOrderSystem : public DgHierNdxSystemRFS<DgZOrderRF, DgZOrderStringRF> {
           return new DgZOrderSystem (dggsIn, extModeIntIn, nameIn);
       }
 
+      // Validate a ZORDER DIGIT_STRING index for a grid of resolution res:
+      // a two-digit quad number, exactly res digits (0-2 for aperture 3,
+      // 0-3 for aperture 4). Quads 00 and 11 are allowed only when
+      // hasPoleQuads (hexagon grids), and then only with all-zero digits;
+      // otherwise the quad must be 01-10. Reports Fatal on any violation;
+      // returns the quad number.
+      static int validateString (const std::string& value, int res,
+                                 int aperture, bool hasPoleQuads);
+
    protected:
 
      DgZOrderSystem (const DgIDGGSBase& dggsIn, bool extModeIntIn = true,

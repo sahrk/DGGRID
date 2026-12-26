@@ -57,47 +57,26 @@ struct DgProjIcosaGnomonicFaces {
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-/// gnomonic forward: geographic (radians, unit sphere) -> ProjTri (face, x, y)
-class DgProjIcosaGnomonicFwd : public DgConverter<DgGeoCoord, long double,
-                                        DgProjTriCoord, long double> {
+/// gnomonic forward/inverse projection kernel; caches per-face axes
+struct DgProjIcosaGnomonicKernel {
 
-   public:
+   explicit DgProjIcosaGnomonicKernel (const DgProjTriRF& projTriRF)
+      : projTriRF_(&projTriRF),
+        faces_(projTriRF.sphIcosa().sphIcosa()) {}
 
-      DgProjIcosaGnomonicFwd (const DgRF<DgGeoCoord, long double>& geoRF,
-                       const DgRF<DgProjTriCoord, long double>& projTriRF);
+   DgProjTriCoord forward (const DgGeoCoord& addIn) const;
+   DgGeoCoord     inverse (const DgProjTriCoord& addIn) const;
 
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgProjTriCoord convertTypedAddress (const DgGeoCoord& addIn)
-                                                               const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-      DgProjIcosaGnomonicFaces faces_;
+   const DgProjTriRF* projTriRF_;
+   DgProjIcosaGnomonicFaces faces_;
 };
 
-////////////////////////////////////////////////////////////////////////////////
+/// gnomonic forward: geographic (radians, unit sphere) -> ProjTri (face, x, y)
+using DgProjIcosaGnomonicFwd = DgIcosaProjConverter<DgProjIcosaGnomonicKernel, true>;
+
 /// gnomonic inverse: ProjTri (face, x, y) -> geographic (radians, unit sphere);
 /// defined on the whole tangent plane, so points outside the face are fine
-class DgProjIcosaGnomonicInv : public DgConverter<DgProjTriCoord, long double,
-                                           DgGeoCoord, long double> {
-
-   public:
-
-      DgProjIcosaGnomonicInv (const DgRF<DgProjTriCoord, long double>& projTriRF,
-                          const DgRF<DgGeoCoord, long double>& geoRF);
-
-      const DgProjTriRF& projTriRF (void) const { return *pProjTriRF_; }
-
-      virtual DgGeoCoord convertTypedAddress (const DgProjTriCoord& addIn)
-                                                                      const;
-
-   private:
-
-      const DgProjTriRF* pProjTriRF_;
-      DgProjIcosaGnomonicFaces faces_;
-};
+using DgProjIcosaGnomonicInv = DgIcosaProjConverter<DgProjIcosaGnomonicKernel, false>;
 
 ////////////////////////////////////////////////////////////////////////////////
 /// The icosahedral gnomonic projection (forward and inverse converters).
@@ -120,6 +99,12 @@ class DgProjIcosaGnomonic : public DgIcosaProj {
       // These are shared by the gnomonic projection and the H3 index code.
       static DgDVec2D projTriToHex2d0 (const DgDVec2D& p);
       static DgDVec2D hex2d0ToProjTri (const DgDVec2D& h);
+
+      // Project the unit vector p onto icosahedron face face, even when p
+      // lies in a neighbouring face; out is in the face's ProjTri frame.
+      // Returns false if face is invalid or the result is not finite.
+      static bool forwardOnFace (const SphIcosa& si, int face,
+                                 const DgDVec3D& p, DgDVec2D& out);
 };
 
 ////////////////////////////////////////////////////////////////////////////////

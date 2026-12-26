@@ -38,8 +38,8 @@ DgInShapefileAtt::DgInShapefileAtt (const DgEllipsoidRF& geoRFIn,
    : DgInShapefile (geoRFIn, fileNameIn, failLevelIn),
       dbfFile_ (NULL), numFields_ (0)
 {
-   if (fileNameIn)
-      if (!open(NULL, DgBase::Silent))
+   if (fileNameIn && shpFile_)
+      if (!openDbf(DgBase::Silent))
          report("DgInShapefileAtt::DgInShapefileAtt() unable to open file " +
                 fileName_, failLevel());
 
@@ -49,8 +49,23 @@ DgInShapefileAtt::DgInShapefileAtt (const DgEllipsoidRF& geoRFIn,
 bool
 DgInShapefileAtt::open (const std::string* fileNameIn, DgReportLevel failLevelIn)
 {
-   if (!DgInShapefile::open(fileNameIn, failLevelIn))
+   if (!openShp(fileNameIn, failLevelIn))
       return false;
+
+   return openDbf(failLevelIn);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool
+DgInShapefileAtt::openDbf (DgReportLevel failLevelIn)
+{
+   if (dbfFile_)
+   {
+      DBFClose(dbfFile_);
+      dbfFile_ = NULL;
+      numFields_ = 0;
+      fields_.clear();
+   }
 
    dbfFile_ = DBFOpen(fileName_.c_str(), "rb");
    if (dbfFile_ == NULL)

@@ -97,6 +97,8 @@ class DgInShapefileAtt : public DgInShapefile {
 
    protected:
 
+      bool openDbf (DgReportLevel failLevelIn);
+
       virtual void getNextEntity (void);
 
       DBFHandle dbfFile_;

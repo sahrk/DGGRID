@@ -88,7 +88,7 @@ struct SubOpDGG : public SubOpBasic {
 
    // set rf and chdRF based on type
    // return if seq num
-   bool addressTypeToRF (dgg::addtype::DgAddressType type, dgg::addtype::DgHierNdxSysType hierNdxSysType,
+   bool addressTypeToRF (dgg::addtype::DgAddressType type, dgg::addtype::DgHierNdxSysType hierNdxSysTypeIn,
       dgg::addtype:: DgHierNdxFormType hierNdxForm, const DgRFBase** rf, const DgHierNdxSystemRFSBase** hierNdxSys = nullptr,
       const DgRFBase** chdRF = nullptr, const DgRFBase** prtRF = nullptr, int forceRes = -1,
       GeographicBoundary boundary = GeographicBoundary::Input);

@@ -27,83 +27,34 @@
 
 #include <dglib/DgProjFuller.h>
 
-////////////////////////////////////////////////////////////////////////////////
-DgProjFullerInv::DgProjFullerInv (const DgRF<DgProjTriCoord, long double>& from,
-                       const DgRF<DgGeoCoord, long double>& to)
-         : DgConverter<DgProjTriCoord, long double, DgGeoCoord, long double>(from, to),
-           pProjTriRF_ (0)
-{
-   pProjTriRF_ = dynamic_cast<const DgProjTriRF*>(&fromFrame());
-
-   if (!pProjTriRF_) {
-      report("DgProjFullerInv::DgProjFullerInv(): "
-        " fromFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-} // DgProjFullerInv::DgProjFullerInv
+using dgg::PRECISION;
 
 ////////////////////////////////////////////////////////////////////////////////
 DgGeoCoord
-DgProjFullerInv::convertTypedAddress (const DgProjTriCoord& addIn) const
+DgProjFullerKernel::inverse (const DgProjTriCoord& addIn) const
 {
-//cout << "***DgProjFullerInv: DgProjTriCoord: " << addIn << std::endl;
    IcosaGridPt gridpt;
    gridpt.pt.x = addIn.coord().x();
    gridpt.pt.y = addIn.coord().y();
    gridpt.triangle = addIn.triNum();
 
-//cout << "    gridpt.triangle .x .y: " << gridpt.triangle << ", " <<
-//      gridpt.pt.x << ", " << gridpt.pt.y << std::endl;
+   GeoCoord ll = fullerInv(gridpt, projTriRF_->sphIcosa().sphIcosa());
+   return DgGeoCoord(ll.lon, ll.lat);
 
-   GeoCoord ll = fullerInv(gridpt, projTriRF().sphIcosa().sphIcosa());
-
-//cout << " ll.lon, ll.lat: " << ll.lon << ", " <<
-//ll.lat << std::endl;
-   DgGeoCoord geoPt(ll.lon, ll.lat);
-   geoPt.normalize();
-
-//cout << "    geoPt: " << geoPt << std::endl;
-   return geoPt;
-
-} // DgGeoCoord DgProjFullerInv::convertTypedAddress
-
-////////////////////////////////////////////////////////////////////////////////
-DgProjFullerFwd::DgProjFullerFwd (const DgRF<DgGeoCoord, long double>& from,
-                    const DgRF<DgProjTriCoord, long double>& to)
-         : DgConverter<DgGeoCoord, long double, DgProjTriCoord, long double>(from, to)
-{
-   pProjTriRF_= dynamic_cast<const DgProjTriRF*>(&toFrame());
-
-   if (!pProjTriRF_)
-   {
-      report("DgProjFullerFwd::DgProjFullerFwd(): "
-        " toFrame not of type DgProjTriRF", DgBase::Fatal);
-   }
-
-} // DgProjFullerFwd::DgProjFullerFwd
+} // DgGeoCoord DgProjFullerKernel::inverse
 
 ////////////////////////////////////////////////////////////////////////////////
 DgProjTriCoord
-DgProjFullerFwd::convertTypedAddress (const DgGeoCoord& addIn) const
+DgProjFullerKernel::forward (const DgGeoCoord& addIn) const
 {
-//cout << "***DgProjFullerFwd: geoPt: " << addIn << std::endl;
-         GeoCoord ll;
-
+   GeoCoord ll;
    ll.lon = addIn.lon();
    ll.lat = addIn.lat();
 
-//cout << "   ll.lon, ll.lat: " << ll.lon << ", " << ll.lat << std::endl;
-
-   IcosaGridPt gridpt = fullerFwd(ll, projTriRF().sphIcosa());
-//cout << "    gridpt.triangle .x .y: " << gridpt.triangle << ", " <<
-//      gridpt.pt.x << ", " << gridpt.pt.y << std::endl;
-
-//cout << "DgProjTriCoord: " << DgProjTriCoord(gridpt.triangle,
-//                               DgDVec2D(gridpt.pt.x, gridpt.pt.y)) << std::endl;
-
+   IcosaGridPt gridpt = fullerFwd(ll, projTriRF_->sphIcosa());
    return DgProjTriCoord(gridpt.triangle, DgDVec2D(gridpt.pt.x, gridpt.pt.y));
 
-} // DgProjTriCoord DgProjFullerFwd::convertTypedAddress
+} // DgProjTriCoord DgProjFullerKernel::forward
 
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
@@ -127,41 +78,40 @@ IcosaGridPt fullerFwd (const GeoCoord& ll, DgSphIcosa& sphicosa)
    IcosaGridPt gridpt;
 
    gridpt.triangle = sphicosa.whichIcosaTri(ll);
-
-   if (gridpt.triangle < 0)
-   {
-      dgcout << "ERROR: point in no triangle:";
-      printGeoCoord(ll);
-      dgcout << "\n";
-
-      gridpt.pt.x = M_ZERO;
-      gridpt.pt.y = M_ZERO;
-
-      return gridpt;
-   }
-
-   //gridpt.pt = fllxy(ll, sphicosa, gridpt.triangle);
-
-   long double v1[3], v2[3], v3[3];
-
-   v1[0] = sphicosa.sphIcosa().icotri[gridpt.triangle][0].lon;
-   v1[1] = sphicosa.sphIcosa().icotri[gridpt.triangle][0].lat;
-
-   v2[0] = sphicosa.sphIcosa().icotri[gridpt.triangle][1].lon;
-   v2[1] = sphicosa.sphIcosa().icotri[gridpt.triangle][1].lat;
-
-   v3[0] = sphicosa.sphIcosa().icotri[gridpt.triangle][2].lon;
-   v3[1] = sphicosa.sphIcosa().icotri[gridpt.triangle][2].lat;
-
-   v1[2] = v2[2] = v3[2] = M_ZERO;
-
-   gridpt.pt = fullerFwdOneTri(ll, M_ONE, v1, v2, v3);
-   gridpt.pt.x = (gridpt.pt.x + originXOff) / edgeScale;
-   gridpt.pt.y = (gridpt.pt.y + originYOff) / edgeScale;
+   fullerFwdOnFace(ll, sphicosa.sphIcosa(), gridpt.triangle, gridpt.pt);
 
    return gridpt;
 
 } /* IcosaGridPt fullerFwd */
+
+////////////////////////////////////////////////////////////////////////////////
+bool fullerFwdOnFace (const GeoCoord& ll, const SphIcosa& si, int face,
+                      Vec2D& out)
+/*
+   project the point ll (lat, lon in radians) onto icosahedron face face;
+   returns false if the result is not finite
+*/
+{
+   long double v1[3], v2[3], v3[3];
+
+   v1[0] = si.icotri[face][0].lon;
+   v1[1] = si.icotri[face][0].lat;
+
+   v2[0] = si.icotri[face][1].lon;
+   v2[1] = si.icotri[face][1].lat;
+
+   v3[0] = si.icotri[face][2].lon;
+   v3[1] = si.icotri[face][2].lat;
+
+   v1[2] = v2[2] = v3[2] = M_ZERO;
+
+   out = fullerFwdOneTri(ll, M_ONE, v1, v2, v3);
+   out.x = (out.x + originXOff) / edgeScale;
+   out.y = (out.y + originYOff) / edgeScale;
+
+   return std::isfinite(out.x) && std::isfinite(out.y);
+
+} /* bool fullerFwdOnFace */
 
 ////////////////////////////////////////////////////////////////////////////////
 GeoCoord fullerInv (const IcosaGridPt& icosaPt, SphIcosa& sphicosa)
@@ -173,7 +123,6 @@ GeoCoord fullerInv (const IcosaGridPt& icosaPt, SphIcosa& sphicosa)
 */
 {
   long double ddazh;
-  long double sinlat,sinlon;
   GeoCoord Geovect;
   const PreCompGeo& cent = sphicosa.triCen[icosaPt.triangle];
 
@@ -205,30 +154,11 @@ GeoCoord fullerInv (const IcosaGridPt& icosaPt, SphIcosa& sphicosa)
     while (azh <= -M_PI) azh += M_2PI;
     while (azh > M_PI) azh -= M_2PI;
 
-    sinlat=cent.sinLat * cosl(theta) + cent.cosLat * sinl(theta) * cosl(azh);
-    if (sinlat > M_ONE) sinlat = M_ONE;
-    if (sinlat < -M_ONE) sinlat = -M_ONE;
-    Geovect.lat = asinl(sinlat);
-
-    if (fabsl(fabsl(Geovect.lat) - M_PI_2) < M_EPSILON)
-    {
-       Geovect.lat = (Geovect.lat > M_ZERO) ? M_PI_2 : -M_PI_2;
-       Geovect.lon = M_ZERO;
-    }
-    else
-    {
-      sinlon = sinl(azh)*sinl(theta)/cosl(Geovect.lat);
-      long double coslon = (cosl(theta) - cent.sinLat * sinl(Geovect.lat)) /
-              cent.cosLat/cosl(Geovect.lat);
-      if (sinlon > M_ONE) sinlon = M_ONE;
-      if (sinlon < -M_ONE) sinlon = -M_ONE;
-      if (coslon > M_ONE) coslon = M_ONE;
-      if (coslon < -M_ONE) coslon =-M_ONE;
-      Geovect.lon = cent.pt.lon+asinl(sinlon);
-      Geovect.lon = cent.pt.lon+atan2l(sinlon, coslon);
-      if (Geovect.lon <= -M_PI) Geovect.lon += M_2PI;
-      if (Geovect.lon >= M_PI) Geovect.lon -= M_2PI;
-    }
+    // rotate from the face center by (theta, azh) in 3D; unlike asin of the
+    // sine of the latitude this stays well conditioned at the poles
+    Geovect = GCdaz(cent.pt, theta, azh);
+    if (Geovect.lon <= -M_PI) Geovect.lon += M_2PI;
+    if (Geovect.lon >= M_PI) Geovect.lon -= M_2PI;
   }
   return Geovect;
 
@@ -381,7 +311,9 @@ GeoCoord fullerInvOneTri(const IcosaGridPt pt, long double R, long double* pAzim
 
    /* Convert x, y, z coords to lat/lon*/
 
-   theta = acosl(z);
+   // angle from the face center; atan2 stays accurate near the center,
+   // where acos(z) loses about half the digits
+   theta = atan2l(hypotl(x, y), z);
    azimuth = atan2l(y, x);
    long double j = M_PI / 2.0L;
    if (azimuth <= j )

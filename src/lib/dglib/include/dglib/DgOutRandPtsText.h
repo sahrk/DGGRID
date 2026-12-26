@@ -40,7 +40,7 @@ class DgOutRandPtsText : public DgOutLocTextFile {
       DgOutRandPtsText (const DgRFBase& rfIn, const std::string& fileNameIn = "",
                    int precision = 7, DgReportLevel failLevel = DgBase::Fatal);
 
-      virtual ~DgOutRandPtsText (void) { if (good()) close(); }
+      virtual ~DgOutRandPtsText (void) { if (good()) DgOutRandPtsText::close(); }
 
       virtual void close (void) { *this << "END" << std::endl; std::ofstream::close(); }
 

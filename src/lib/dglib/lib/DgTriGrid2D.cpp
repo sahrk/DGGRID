@@ -110,12 +110,22 @@ DgTriGrid2D::quantify (const DgDVec2D& point) const
 } // DgIVec2D DgTriGrid2D::quantify
 
 ////////////////////////////////////////////////////////////////////////////////
+// floor(n / 2) for either sign of n
+static inline long long int floorDiv2 (long long int n)
+{
+   return (n >= 0) ? n / 2 : -((1 - n) / 2);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 DgDVec2D
 DgTriGrid2D::invQuantify (const DgIVec2D& add) const
 {
+   // floor division: j may be negative
+   const long long int j = add.j();
+   const long long int jRow = floorDiv2(j);         // floor(j / 2)
    long double x = ((long double) add.i() * e()) -
-                 ((long double) ((add.j() + 1) / 2) * e() / 2.0);
-   long double y = 1.5 * (long double) (add.j() / 2) + 0.5 * (long double) (add.j() % 2);
+                 ((long double) floorDiv2(j + 1) * e() / 2.0);
+   long double y = 1.5 * (long double) jRow + 0.5 * (long double) (j - 2 * jRow);
 
    return DgDVec2D(x, y);
 
