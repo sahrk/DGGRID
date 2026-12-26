@@ -510,7 +510,11 @@ dgcout << " ---> C. " << coord << std::endl;
                 } else {
                     quadNum = ec.rightQuad();
                     long long int iOverage = coord.i() - topEdgeI;
-                    coord = DgIVec2D((topEdgeJ - coord.j()) + iOverage, iOverage);
+                    // hexagons are centred on the edge; diamond j spans j to
+                    // j + 1, so its mirror image is maxJ - j
+                    coord = (IDGG().gridTopo() == Diamond) ?
+                       DgIVec2D(maxJ - coord.j(), iOverage) :
+                       DgIVec2D((topEdgeJ - coord.j()) + iOverage, iOverage);
                 }
             }
         } else if (overJ) {
@@ -529,7 +533,10 @@ dgcout << " ---> C. " << coord << std::endl;
                 } else {
                     quadNum = ec.upQuad();
                     long long int jOverage = coord.j() - topEdgeJ;
-                    coord = DgIVec2D(jOverage, topEdgeI - coord.i() + jOverage);
+                    // see the overI case above
+                    coord = (IDGG().gridTopo() == Diamond) ?
+                       DgIVec2D(jOverage, maxI - coord.i()) :
+                       DgIVec2D(jOverage, topEdgeI - coord.i() + jOverage);
                 }
             } else { // TypeI
                 quadNum = ec.upQuad();

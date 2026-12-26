@@ -87,23 +87,16 @@ DgTriGrid2D::quantify (const DgDVec2D& point) const
    DgDVec2D p(point);  // p prime
    p += DgDVec2D(e() / 2.0L, 0.5L);   // move origin to lower left
 
-   DgDVec2D pp(p.x() + p.y() / M_SQRT3, p.y()); // p long double prime
-
-   long long int i    = static_cast<long long int>(floor(pp.x() / e()));
-   long long int jTmp = static_cast<long long int>(floor(2.0/3.0 * pp.y()));
-
-   DgDVec2D ppp(p.x() - p.y() / M_SQRT3, p.y()); // p triple prime
-   long long int k = static_cast<long long int>(floor(ppp.x() / e()));
-
-   long long int j = jTmp * 2;
-   if (jTmp % 2) // i + j + k should be odd
-   {
-      if (!((i + j + k) % 2)) j++;
-   }
-   else // i + j + k should be even
-   {
-      if ((i + j + k) % 2) j++;
-   }
+   // rhombus coordinates; the (0,0)-(1,1) diagonal splits it into 2 triangles.
+   // Choose the triangle from the same two values that choose the rhombus, so
+   // that round-off at a triangle corner cannot make them disagree.
+   const long double u = (p.x() + p.y() / M_SQRT3) / e();
+   const long double v = p.y() * 2.0L / 3.0L;
+   const long double fu = floorl(u);
+   const long double fv = floorl(v);
+   const long long int i = static_cast<long long int>(fu);
+   const long long int j = 2 * static_cast<long long int>(fv) +
+                           (((u - fu) < (v - fv)) ? 1 : 0);
 
    return DgIVec2D(i, j);
 
