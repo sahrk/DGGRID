@@ -85,6 +85,12 @@ DgDmdIDGG::initialize (void)
 
    if (aperture() != 4) report(apErrStr, DgBase::Fatal);
 
+   // the default metric is D6, which would otherwise be treated as D8 below
+   if (gridMetric() != D4 && gridMetric() != D8)
+      report("DgDmdIDGG::initialize(): invalid grid metric " +
+             to_string(gridMetric()) + " for grid topo " +
+             to_string(gridTopo()), DgBase::Fatal);
+
    // create some internal data structures
    setUndefLoc(makeLocation(undefAddress()));
    sphIcosa_ = new DgSphIcosa(vert0(), azDegs());
