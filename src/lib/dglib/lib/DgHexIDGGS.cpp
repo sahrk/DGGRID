@@ -125,8 +125,22 @@ DgHexIDGGS::setAddParents (const DgResAdd<DgQ2DICoord>& add,
 
    grids()[add.res() - 1]->convert(verts);
 
+   DgLocation* child = makeLocation(add);
    for (int i = 0; i < verts.size(); i++)
    {
+      // a vertex can also be the corner of a coarser cell which only touches
+      // this one there, and is not a parent
+
+      const DgQ2DICoord& parentAdd =
+             *grids()[add.res() - 1]->getAddress(verts[i]);
+      DgLocVector children(*this);
+      setAddAllChildren(DgResAdd<DgQ2DICoord>(parentAdd, add.res() - 1),
+                        children);
+      bool isParent = false;
+      for (int j = 0; j < children.size() && !isParent; j++)
+         isParent = (children[j] == *child);
+      if (!isParent) continue;
+
       // check if already present
 
       bool found = false;
@@ -141,6 +155,7 @@ DgHexIDGGS::setAddParents (const DgResAdd<DgQ2DICoord>& add,
 
       if (!found) vec.push_back(verts[i]);
    }
+   delete child;
 
 } // void DgHexIDGGS::setAddParents
 
