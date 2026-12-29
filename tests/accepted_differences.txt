@@ -1,0 +1,1 @@
+z7CellClip/z7CellClip.txt:111,112  How many cells are tested varies by platform; the same 275 are accepted
