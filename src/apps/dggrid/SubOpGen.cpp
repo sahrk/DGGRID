@@ -214,6 +214,12 @@ SubOpGen::setupOp (void)
 //KEVIN: currently no ADDRESSES (on line in metafile)
    } else if (dummy == "ADDRESSES" || dummy == "ADDRESS_FILES") {
       addressGen = true;
+
+      // Superfund indexes are only known while traversing the grid
+      if (op.dggOp.isSuperfund)
+         ::report("dggs_type SUPERFUND does not support clip_subset_type "
+                  + dummy, DgBase::Fatal);
+
       if (dummy == "ADDRESS_FILES")
           addressFiles = true;
    } else if (dummy == "COARSE_CELLS" || dummy == "COARSE_CELL_FILES") {
