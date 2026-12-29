@@ -140,8 +140,8 @@ DgTriIDGG::initialize (void)
    gridStats_.setPrecision(precision());
 
    long double tmpLen = geoRF().icosaEdgeKM();
-////// NEEDS UPDATING
-   gridStats_.setCellDistKM(tmpLen / pow(sqrt((long double) aperture()), res()));
+   // the centers of adjacent triangles are 1 / sqrt(3) of an edge apart
+   gridStats_.setCellDistKM(tmpLen / (M_SQRT3 * scaleFac()));
 
    gridStats_.setCellAreaKM(
                     dggs()->equalAreaCellAreaKM(gridStats_.nCells()));

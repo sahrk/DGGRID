@@ -189,24 +189,7 @@ DgHexIDGG::initialize (void)
    //gridStats_.setNCells(bndRF().size());
 
    long double tmpLen = geoRF().icosaEdgeKM();
-////// NEEDS UPDATING
-   gridStats_.setCellDistKM(tmpLen / pow(sqrt((long double) aperture()), res()));
-/*
-   else // mixed43
-   {
-      if (res() < numAp4())
-      {
-         tmpLen = tmpLen / pow((long double) 2.0, (long double) res());
-      }
-      else
-      {
-         tmpLen = tmpLen / pow((long double) 2.0, (long double) numAp4());
-         if (res() > numAp4())
-            tmpLen = tmpLen / pow(M_SQRT3, (long double) (res() - numAp4()));
-      }
-      gridStats_.setCellDistKM(tmpLen);
-   }
-*/
+   gridStats_.setCellDistKM(tmpLen / scaleFac());
 
       gridStats_.setCellAreaKM(
                        dggs()->equalAreaCellAreaKM(gridStats_.nCells()));
