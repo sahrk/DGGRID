@@ -2032,6 +2032,7 @@ SubOpGen::createClipRegions (const DgIDGGBase& dgg,
    const long long int quadOverRows = (dgg.isClassIII()) ? 2 : 0;
    int skipVal = (op.dggOp.aperture == 3) ? 3 : 1;
    if (dgg.isClassIII()) skipVal = dgg.isClassI() ? 4 : 6;
+   if (op.dggOp.gridTopo == Diamond) skipVal = 0;
    for (int q = 1; q < 11; q++) {
       if (!clipRegions[q].isQuadUsed()) continue;
 
@@ -2041,53 +2042,51 @@ SubOpGen::createClipRegions (const DgIDGGBase& dgg,
                    << " " << clipRegions[q].upperRight() << std::endl;
       }
 
-      // create a buffer zone if applicable
+      // create a buffer zone, and stay within the quad
 
-      if (op.dggOp.gridTopo == Triangle || op.dggOp.gridTopo == Hexagon) {
 
-         // build the adjusted minimum
+      // build the adjusted minimum
 
-         DgIVec2D newOff(clipRegions[q].offset().i() - skipVal,
-                         clipRegions[q].offset().j() - skipVal);
+      DgIVec2D newOff(clipRegions[q].offset().i() - skipVal,
+                      clipRegions[q].offset().j() - skipVal);
 
-         if (newOff.i() < 0) {
-            if (quadOverRows) clipRegions[q].setUnderI(true);
-            newOff = DgIVec2D(0, newOff.j());
-         }
+      if (newOff.i() < 0) {
+         if (quadOverRows) clipRegions[q].setUnderI(true);
+         newOff = DgIVec2D(0, newOff.j());
+      }
 
-         if (newOff.j() < 0) {
-            if (quadOverRows) clipRegions[q].setUnderJ(true);
-            newOff = DgIVec2D(newOff.i(), 0);
-         }
+      if (newOff.j() < 0) {
+         if (quadOverRows) clipRegions[q].setUnderJ(true);
+         newOff = DgIVec2D(newOff.i(), 0);
+      }
 
-         // build the adjusted upper right; track for quad overage
+      // build the adjusted upper right; track for quad overage
 
-         DgIVec2D newUR(clipRegions[q].upperRight());
+      DgIVec2D newUR(clipRegions[q].upperRight());
 
-         if (newUR.i() <= dgg.maxI())
-            newUR = DgIVec2D(newUR.i() + skipVal, newUR.j());
+      if (newUR.i() <= dgg.maxI())
+         newUR = DgIVec2D(newUR.i() + skipVal, newUR.j());
 
-         if (newUR.j() <= dgg.maxJ())
-            newUR = DgIVec2D(newUR.i(), newUR.j() + skipVal);
+      if (newUR.j() <= dgg.maxJ())
+         newUR = DgIVec2D(newUR.i(), newUR.j() + skipVal);
 
-         if (newUR.i() > dgg.maxI()) {
-            clipRegions[q].setOverI(true);
-            newUR = DgIVec2D(dgg.maxI(), newUR.j());
-         }
+      if (newUR.i() > dgg.maxI()) {
+         clipRegions[q].setOverI(true);
+         newUR = DgIVec2D(dgg.maxI(), newUR.j());
+      }
 
-         if (newUR.j() > dgg.maxJ()) {
-            clipRegions[q].setOverJ(true);
-            newUR = DgIVec2D(newUR.i(), dgg.maxJ());
-         }
+      if (newUR.j() > dgg.maxJ()) {
+         clipRegions[q].setOverJ(true);
+         newUR = DgIVec2D(newUR.i(), dgg.maxJ());
+      }
 
-         clipRegions[q].setUpperRight(newUR);
-         clipRegions[q].setOffset(newOff);
+      clipRegions[q].setUpperRight(newUR);
+      clipRegions[q].setOffset(newOff);
 
-         if (op.mainOp.megaVerbose) {
-            dgcout << "AFTER ADJUSTMENT: ";
-            dgcout << "q: " << q << " " << clipRegions[q].offset()
-                << " " << clipRegions[q].upperRight() << std::endl;
-         }
+      if (op.mainOp.megaVerbose) {
+         dgcout << "AFTER ADJUSTMENT: ";
+         dgcout << "q: " << q << " " << clipRegions[q].offset()
+             << " " << clipRegions[q].upperRight() << std::endl;
       }
    }
 
@@ -2102,7 +2101,9 @@ SubOpGen::createClipRegions (const DgIDGGBase& dgg,
    const DgContCartRF& cc1 = dgg.ccFrame();
    const DgDiscRF2D& grid = dgg.grid2D();
 
-   if (!dgg.isCongruent()) {
+   // only hexagons cross the edges of quads; every diamond and triangle lies
+   // wholly inside the quad that owns it
+   if (op.dggOp.gridTopo == Hexagon) {
 
       const long long int topEdgeI = dgg.maxI() + 1;
       const long long int topEdgeJ = dgg.maxJ() + 1;
