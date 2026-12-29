@@ -44,7 +44,7 @@ SubOpStats::executeOp (void) {
    const DgGridStats& gs0 = op.dggOp.dggs().idggBase(0).gridStats();
    const DgGridStats& gsR = op.dggOp.dggs().idggBase(numRes - 1).gridStats();
    int resWidth =  (int) resS.length();
-   int nCellsWidth = std::max((int) dgg::util::addCommas(gsR.nCells()).length(),
+   int nCellsWidth = std::max((int) gsR.nCellsStr().length(),
                          (int) nCellsS.length()) + 1;
    int areaWidth = std::max((int) dgg::util::addCommas(gs0.cellAreaKM(),
                          op.mainOp.precision).length(),  (int) areaS.length()) + 1;
@@ -64,7 +64,7 @@ SubOpStats::executeOp (void) {
 
          const DgGridStats& gs = op.dggOp.dggs().idggBase(r).gridStats();
          dgcout << std::setw(resWidth)  << op.dggOp.dggs().idggBase(r).outputRes()
-           << std::setw(nCellsWidth) << dgg::util::addCommas(gs.nCells())
+           << std::setw(nCellsWidth) << gs.nCellsStr()
            << std::setw(areaWidth) << dgg::util::addCommas(gs.cellAreaKM(),
                                                 op.mainOp.precision)
 //           << setw(spcWidth) << dgg::util::addCommas(gs.cellDistKM(),
