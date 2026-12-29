@@ -39,17 +39,18 @@ DgTriGrid2D::setAddVertices (const DgIVec2D& add, DgPolygon& vec) const
    setAddPoint(add, tmpLoc);
    const DgDVec2D& cent = *(backFrame().getAddress(tmpLoc));
 
+   // counter-clockwise, like the vertices of every other topology
    if (isUp(add))
    {
       v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D(-e() / 2.0, -0.5)));
-      v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D(       0.0,  1.0)));
       v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D( e() / 2.0, -0.5)));
+      v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D(       0.0,  1.0)));
    }
    else
    {
       v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D(-e() / 2.0,  0.5)));
-      v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D( e() / 2.0,  0.5)));
       v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D(       0.0, -1.0)));
+      v.push_back(new DgAddress<DgDVec2D>(cent + DgDVec2D( e() / 2.0,  0.5)));
    }
 
 /*
