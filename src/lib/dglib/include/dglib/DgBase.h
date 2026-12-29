@@ -44,11 +44,12 @@
 #endif
 #endif
 
-// allow for R output from dggridR
+// allow for R output from dggridR, which defines these functions
 #ifdef DGGRIDR
-#include <Rcpp.h>
-#define dgcout Rcpp::Rcout
-#define dgcerr Rcpp::Rcerr
+std::ostream& dggridr_cout();
+std::ostream& dggridr_cerr();
+#define dgcout dggridr_cout()
+#define dgcerr dggridr_cerr()
 #else
 #define dgcout std::cout
 #define dgcerr std::cerr
