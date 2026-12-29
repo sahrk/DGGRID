@@ -168,6 +168,11 @@ SubOpIn::setupOp (void)
        op.mainOp.operation == "TRANSFORM_POINTS";
    isPointInput = operationUsesPointInput && pointInputFileType != "NONE";
 
+   // Superfund indexes are only known while traversing the grid
+   if (operationUsesPointInput && op.dggOp.isSuperfund)
+      ::report("SubOpIn::setupOp() dggs_type SUPERFUND does not support "
+               "dggrid_operation " + op.mainOp.operation, DgBase::Fatal);
+
 /*
 #ifdef USE_GDAL
    // input gdal driver
