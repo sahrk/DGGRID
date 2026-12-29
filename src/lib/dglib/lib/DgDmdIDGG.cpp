@@ -146,8 +146,7 @@ DgDmdIDGG::initialize (void)
    gridStats_.setPrecision(precision());
 
    long double tmpLen = geoRF().icosaEdgeKM();
-////// NEEDS UPDATING
-   gridStats_.setCellDistKM(tmpLen / pow(sqrt((long double) aperture()), res()));
+   gridStats_.setCellDistKM(tmpLen / scaleFac());
 
       gridStats_.setCellAreaKM(
                        dggs()->equalAreaCellAreaKM(gridStats_.nCells()));
