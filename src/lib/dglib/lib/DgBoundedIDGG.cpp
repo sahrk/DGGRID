@@ -167,8 +167,7 @@ DgBoundedIDGG::decrementAddress (DgQ2DICoord& add) const
       if (add.quadNum() == 1)
          return add = DgQ2DICoord(0, DgIVec2D(0, 0));
 
-      return add = DgQ2DICoord(add.quadNum() - 1,
-                               DgIVec2D(idgg().maxI(), idgg().maxJ()));
+      return add = DgQ2DICoord(add.quadNum() - 1, bnd2D().lastAdd());
    }
 
    DgIVec2D tmpCoord(add.coord());
