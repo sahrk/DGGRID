@@ -72,6 +72,7 @@ DgLocationData* SubOpBasicMulti::inStrToPointLoc(const std::string& inStr) const
         // Parse location directly from std::string
         loc = new DgLocationData(*op.inOp.pInRF);
         remainder = loc->fromString(inStr.c_str(), op.inOp.inputDelimiter);
+        op.inOp.checkAddress(*loc, inStr);
     }
 
     // Skip leading whitespace in the remainder

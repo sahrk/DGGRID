@@ -30,6 +30,7 @@
 #include "SubOpBasic.h"
 
 struct OpBasic;
+class DgLocation;
 class DgLocationData;
 //class DgInLocTextFile;
 class DgInLocStreamFile;
@@ -53,6 +54,10 @@ struct SubOpIn : public SubOpBasic {
 
    // returns nullptr if no more input lines to read
    DgLocationData* getNextLoc (void);
+
+   // it is a fatal error if loc, which was read from inStr, is not a valid
+   // address of type inAddType
+   void checkAddress (const DgLocation& loc, const std::string& inStr) const;
 
    // internal helper methods
    DgInLocStreamFile* makeNewInFile (const DgRFBase& rfIn,
