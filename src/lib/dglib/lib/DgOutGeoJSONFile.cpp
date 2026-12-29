@@ -62,13 +62,16 @@ void DgOutGeoJSONFile::preamble()
    o.flush();
 }
 
+void DgOutGeoJSONFile::startFeature()
+{
+   if (!isFirstFeature_) *this << ",\n";
+   isFirstFeature_ = false;
+}
+
 void DgOutGeoJSONFile::postamble()
 {
    DgOutGeoJSONFile& o(*this);
 
-   // Delete the comma and newline from the last feature
-   long pos = o.tellp();
-   o.seekp(pos - 2);
    o << "]}\n";
    o.flush();
 }
@@ -93,6 +96,7 @@ DgOutGeoJSONFile::writePoint (const DgLocation& loc, const std::string* label,
 {
    DgOutGeoJSONFile& o(*this);
 
+   startFeature();
    o << "{\"type\":\"Feature\",";
    o << "\"properties\":{";
    if (label)
@@ -104,7 +108,7 @@ DgOutGeoJSONFile::writePoint (const DgLocation& loc, const std::string* label,
 
    o.writeVec(rf().getVecLocation(loc));
 
-   o << "}},\n";
+   o << "}}";
    o.flush();
 
    return *this;
@@ -117,6 +121,7 @@ DgOutGeoJSONFile::writePolyline (const DgLocVector& vec, const std::string* labe
 {
    DgOutGeoJSONFile& o(*this);
 
+   startFeature();
    o << "{\"type\":\"Feature\",";
    o << "\"properties\":{";
    if (label)
@@ -136,7 +141,7 @@ DgOutGeoJSONFile::writePolyline (const DgLocVector& vec, const std::string* labe
    // rewrite first vertex:
    o.writeVec(rf().getVecAddress(*v[0]));
 
-   o << "]]}},\n";
+   o << "]]}}";
    o.flush();
 
    return *this;
@@ -149,6 +154,7 @@ DgOutGeoJSONFile::writePolygon (const DgPolygon& poly, const std::string* label,
 {
    DgOutGeoJSONFile& o(*this);
 
+   startFeature();
    o << "{\"type\":\"Feature\",";
    o << "\"properties\":{";
    if (label)
@@ -168,7 +174,7 @@ DgOutGeoJSONFile::writePolygon (const DgPolygon& poly, const std::string* label,
    // rewrite first vertex:
    o.writeVec(rf().getVecAddress(*v[0]));
 
-   o << "]]}},\n";
+   o << "]]}}";
    o.flush();
 
    return *this;

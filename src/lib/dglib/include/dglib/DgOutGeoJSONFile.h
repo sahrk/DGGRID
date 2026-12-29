@@ -84,6 +84,10 @@ class DgOutGeoJSONFile : public DgOutLocTextFile
       // GeoJSON helpers:
       void preamble();
       void postamble();
+
+      // separates each feature from the one before
+      void startFeature();
+      bool isFirstFeature_ = true;
 };
 
 #endif
