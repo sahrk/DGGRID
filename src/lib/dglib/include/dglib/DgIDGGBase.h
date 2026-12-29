@@ -183,7 +183,12 @@ class DgIDGGBase : public DgDiscTopoRF<DgQ2DICoord, DgGeoCoord, long double> {
                 { DgGeoCoord g; return g; }
 
       static const DgQuadEdgeCells& edgeTable (int quadNum)
-                       { return edgeTable_[quadNum]; }
+      {
+         if (quadNum < 0 || quadNum > 11)
+            report("DgIDGGBase::edgeTable(): invalid quad " +
+                   dgg::util::to_string(quadNum), DgBase::Fatal);
+         return edgeTable_[quadNum];
+      }
 
    protected:
 

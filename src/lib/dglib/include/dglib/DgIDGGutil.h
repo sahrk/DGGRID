@@ -371,10 +371,21 @@ class DgVertex2DDRF : public DgRF<DgVertex2DDCoord, long double> {
                        { return (unsigned long long int) dist; }
 
       static const DgVertTriVals& vertTable (int vertNum, int subTri)
-                       { return vertTable_[vertNum][subTri]; }
+      {
+         if (vertNum < 0 || vertNum > 11 || subTri < 0 || subTri > 5)
+            report("DgVertex2DDRF::vertTable(): invalid vertex " +
+                   dgg::util::to_string(vertNum) + " or triangle " +
+                   dgg::util::to_string(subTri), DgBase::Fatal);
+         return vertTable_[vertNum][subTri];
+      }
 
       static const DgVertTriVals& triTable (int triNum)
-                       { return triTable_[triNum]; }
+      {
+         if (triNum < 0 || triNum > 19)
+            report("DgVertex2DDRF::triTable(): invalid triangle " +
+                   dgg::util::to_string(triNum), DgBase::Fatal);
+         return triTable_[triNum];
+      }
 
    protected:
 

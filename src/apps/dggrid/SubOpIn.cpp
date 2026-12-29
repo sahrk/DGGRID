@@ -23,6 +23,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <dglib/DgBoundedIDGG.h>
 #include <dglib/DgLocation.h>
 #include <dglib/DgInLocTextFile.h>
 #include <dglib/DgInGdalFile.h>
@@ -336,6 +337,60 @@ SubOpIn::getNextLoc (void) {
    return loc;
 
 } // DgLocationData* SubOpIn::getNextLoc
+
+////////////////////////////////////////////////////////////////////////////////
+void
+SubOpIn::checkAddress (const DgLocation& loc, const std::string& inStr) const {
+
+   // Superfund input does not use inAddType
+   if (op.dggOp.isSuperfund) return;
+
+   const DgIDGGBase& dgg = op.dggOp.dgg();
+   bool valid = true;
+   switch (inAddType) {
+
+      case dgg::addtype::Geo: {
+         const long double lat = op.dggOp.inputDeg().getAddress(loc)->y();
+         valid = lat >= -90.0L && lat <= 90.0L;
+         break;
+      }
+
+      case dgg::addtype::ProjTri: {
+         const int tri = dgg.projTriRF().getAddress(loc)->triNum();
+         valid = tri >= 0 && tri < 20;
+         break;
+      }
+
+      case dgg::addtype::Vertex2DD: {
+         const DgVertex2DDCoord& v = *dgg.vertexRF().getAddress(loc);
+         valid = v.vertNum() >= 0 && v.vertNum() < 12 &&
+                 v.triNum() >= 0 && v.triNum() < 6;
+         break;
+      }
+
+      case dgg::addtype::Q2DD: {
+         const int quad = dgg.q2ddRF().getAddress(loc)->quadNum();
+         valid = quad >= 0 && quad < 12;
+         break;
+      }
+
+      case dgg::addtype::Q2DI: {
+         // not every (i, j) within the bounds of a Class II or III grid is a cell
+         const DgQ2DICoord& q2di = *dgg.getAddress(loc);
+         valid = q2di.quadNum() >= 0 && q2di.quadNum() < 12 &&
+                 dgg.bndRF().validAddress(q2di) &&
+                 dgg.bndRF().bnd2D().validAddress(q2di.coord());
+         break;
+      }
+
+      default: ;
+   }
+
+   if (!valid)
+      ::report(std::string("invalid ") + dgg::addtype::addTypeStrings[inAddType] +
+               " input address: " + inStr, DgBase::Fatal);
+
+} // void SubOpIn::checkAddress
 
 ////////////////////////////////////////////////////////////////////////////////
 void
