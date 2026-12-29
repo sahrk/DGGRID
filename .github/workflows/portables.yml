@@ -26,11 +26,11 @@ jobs:
           - os: windows-latest
             name: windows
             artifact: dggrid.exe
-          - os: macos-14        # Cross-compile for Intel x86_64
+          - os: macos-latest    # Cross-compile for Intel x86_64
             name: macos-x64
             artifact: dggrid
             cmake_extra: -DCMAKE_OSX_ARCHITECTURES=x86_64
-          - os: macos-14        # Apple Silicon (M1+)
+          - os: macos-latest    # Apple Silicon (M1+)
             name: macos-arm64
             artifact: dggrid
             cmake_extra: ""

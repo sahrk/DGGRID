@@ -1,0 +1,48 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # With GDAL, the output of the examples is also compared with sampleOutput
+      - name: Install GDAL
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin libgdal-dev libxml2-utils
+
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build --build-config Release --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    name: Address and undefined behavior sanitizers
+    env:
+      # Globals which depend on globals of other files crash only for some
+      # compilers and link orders, but this always finds them
+      ASAN_OPTIONS: check_initialization_order=1:strict_init_order=1:detect_leaks=0
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v7
+      - run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWITH_GDAL=OFF
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+      - run: cmake --build build --parallel 4
+      - run: ctest --test-dir build --output-on-failure
